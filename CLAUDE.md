@@ -16,6 +16,7 @@ Working rules for Claude Code sessions in this repository.
 1. `cargo test` for each crate touched (at least `cargo test -p victory-gpu`).
 2. `cargo build --release`.
 3. `cargo xtask policy --staged` (the asset policy the pre-commit hook enforces).
+4. After commit and push: `.\sync-test.ps1` (see "Deploy to the test install").
 
 Never commit or push code that fails any of these.
 
@@ -34,6 +35,22 @@ Never commit or push code that fails any of these.
 - Remote `origin` is the private Codeberg repository; work lands on `main`.
 - One commit per priority or milestone (atomic), with a concise technical message.
 - After a milestone is verified (steps above), stage it, commit and `git push origin main`.
+
+## Deploy to the test install
+
+- After every verified release build and push, run `.\sync-test.ps1` (git-ignored, local) from the
+  repository root. It copies only `victory.exe`/`.pdb` (and `victory-diag.exe` if built) from
+  `target\release`, `Foxhound.exe` (rebuilt by `scripts\build-launcher.ps1` when `Launcher.cs`
+  changed) and the README/licence files into `D:\Games\foxhound-test`. It deletes nothing and
+  never touches the user's folders or config there.
+- Exit code 2 means the game or launcher holds a file open: nothing was copied. Ask the user to
+  close the game and launcher, then run it again. Never kill their processes.
+- Run the game from the test install, not from `target\release`, so builds never fight a
+  running game for file locks.
+- Settings (`%LOCALAPPDATA%\foxhound\launcher.ini`), logs (`%LOCALAPPDATA%\foxhound\logs`),
+  saves (`%LOCALAPPDATA%\victory\data`) and caches (`%LOCALAPPDATA%\victory\cache`) are shared
+  with any other install. In the test launcher, never press "Desktop shortcut": it retargets
+  the user's shortcut.
 
 ## Optimization roadmap (from the 2026-12-01 analysis)
 

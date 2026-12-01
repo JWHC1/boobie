@@ -13,6 +13,8 @@
 
 # Local configuration (contains paths to YOUR files)
 /victory.toml
+# Local deploy of release builds to a test install (paths of this PC)
+/sync-test.ps1
 
 # Places people tend to drop data into. Keep data outside the repo instead.
 /game/
