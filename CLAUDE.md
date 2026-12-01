@@ -6,8 +6,10 @@ Working rules for Claude Code sessions in this repository.
 
 - CPU: AMD Ryzen 9 5900X (12C/24T, two CCDs). The bottleneck is single-threaded D3D12
   command recording and submission (per-draw overhead).
-- GPU: NVIDIA RTX 3070, 8 GB VRAM hard budget. Keep the process working set at or under
-  6.8 GB so Windows never demotes card memory into system RAM.
+- GPU: NVIDIA RTX 3070, 8 GB VRAM hard budget. Aim for a working set at or under 6.8 GB so
+  Windows never demotes card memory into system RAM, but not by a lower fixed budget: that
+  starved textures (see P1 below). Reach it by spending less (eviction quality, holes in
+  texture blocks), not by capping.
 - RAM: 32 GB DDR4.
 - Windows x64, D3D12 only (`x86_64-pc-windows-msvc`, toolchain pinned in `rust-toolchain.toml`).
 
@@ -54,7 +56,13 @@ Never commit or push code that fails any of these.
 
 ## Optimization roadmap (from the 2026-12-01 analysis)
 
-- P1: default VRAM budget cap of 6,800 MB on cards with 8 GB or less (`host::budget_cap_for`).
+- P1: default VRAM budget cap of 6,800 MB on cards with 8 GB or less. Shipped in 5cc659f,
+  taken back 2026-12-02: in play it left textures less of the card (2.36 vs 2.71 GB), "no room"
+  in 26 % of looks vs 3 %, and a blurry picture with textures changing. Without it the process
+  stays within Windows' own budget (about 7.0-7.25 GB on the 3070) and puts no textures in PC
+  memory. An explicit limit (launcher "VRAM limit", `VICTORY_VRAM_BUDGET_MB`) still works.
+  Any future VRAM change must be judged in play (look of textures, "no room" share), not
+  only by peak usage.
 - P2: batch resource barriers per `HostList` and flush them before draw, dispatch and copy.
 - P3: skip per-draw descriptor table re-hashing via a heap write counter; dirty-track root params.
 - P4: keep a resident, mapped spare texture block ready; move `heap_textures` off the
