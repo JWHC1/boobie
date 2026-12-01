@@ -433,7 +433,7 @@ mod tests {
         };
         // SAFETY: an open list, live resources; the mapping spans the buffer.
         unsafe {
-            list.list.CopyTextureRegion(&to, 0, 0, 0, &from, None);
+            list.list().CopyTextureRegion(&to, 0, 0, 0, &from, None);
             list.close();
             host.execute(&[&list]);
             let mut data = std::ptr::null_mut();

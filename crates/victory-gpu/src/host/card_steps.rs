@@ -1143,7 +1143,7 @@ impl Host {
                     To::Slot(..) => {}
                 }
             }
-            record(level == 0, &own.list.list, &own.between, &reads, &writes);
+            record(level == 0, &own.list.list(), &own.between, &reads, &writes);
         }
         own.list.close();
         // SAFETY: a live buffer.
@@ -1671,21 +1671,21 @@ mod tests {
         // Within `a` (there and back), from `a` to `b`, and a read alone.
         record(
             true,
-            &own.list.list,
+            &own.list.list(),
             &own.between,
             &[(&a, 33, 0, 100), (&a, 2000, 256, 100), (&a, 5001, 512, 7), (&a, 9, 1024, 4)],
             &[(&a, 2000, 0, 100), (&a, 33, 256, 100), (&b, 77, 512, 7)],
         );
         // A level behind it, of what it wrote.
-        record(false, &own.list.list, &own.between, &[(&b, 77, 2048, 7)], &[(&b, 1077, 2048, 7)]);
+        record(false, &own.list.list(), &own.between, &[(&b, 77, 2048, 7)], &[(&b, 1077, 2048, 7)]);
         own.list.close();
         // A list behind it that uses the buffers in other ways.
         let next = host.new_list().unwrap();
         let (out, out_data) = host.shared_buffer(1 << 16).unwrap();
         // SAFETY: an open list; live buffers.
         unsafe {
-            next.list.CopyBufferRegion(&out, 0, &own.between, 1024, 4);
-            next.list.CopyBufferRegion(&b, 4096, &a, 33, 100);
+            next.list().CopyBufferRegion(&out, 0, &own.between, 1024, 4);
+            next.list().CopyBufferRegion(&b, 4096, &a, 33, 100);
         }
         next.close();
         host.execute(&[&own.list, &next]);
@@ -1761,10 +1761,10 @@ mod tests {
             // SAFETY: an open list; live buffers.
             unsafe {
                 for _ in 0..24 {
-                    a.list.CopyBufferRegion(&slow_to, 0, &slow_from, 0, 64 << 20);
+                    a.list().CopyBufferRegion(&slow_to, 0, &slow_from, 0, 64 << 20);
                 }
-                a.list.CopyBufferRegion(&first.buffer, 4500, &upload, 0, 300);
-                a.list
+                a.list().CopyBufferRegion(&first.buffer, 4500, &upload, 0, 300);
+                a.list()
                     .ResourceBarrier(&[transition(&first.buffer, D3D12_RESOURCE_STATE_COPY_DEST, D3D12_RESOURCE_STATE_COMMON)]);
             }
             a.close();

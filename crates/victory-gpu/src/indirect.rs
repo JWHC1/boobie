@@ -444,7 +444,7 @@ fn clamp_into(
     ahead: bool,
 ) -> bool {
     let before = list.indirect_state(dst);
-    let recorded = record_clamp_as(c, &list.list, (dst, before), budget, src, count, spec, ahead);
+    let recorded = record_clamp_as(c, &list.list(), (dst, before), budget, src, count, spec, ahead);
     if recorded {
         list.indirect_readable(dst);
     }
@@ -607,7 +607,7 @@ pub(crate) fn open_batch(
     }
     #[cfg(feature = "diagnostics")]
     crate::copystat::add(crate::copystat::C::IndirectBounded, 1);
-    batch::record(c, &list.list, (&dst, before), budget, sources, jobs);
+    batch::record(c, &list.list(), (&dst, before), budget, sources, jobs);
     // SAFETY: the list's own upload memory of that many bytes, 256-byte
     // aligned, until it is reset.
     Some((unsafe { batch::Table::new(at, base, ids) }, dst))
@@ -2862,10 +2862,10 @@ void main(uint3 g : SV_GroupID, uint i : SV_GroupIndex) {
             // SAFETY: an open list; the worker's root signature and
             // pipeline; buffers the test holds until the list has run.
             unsafe {
-                list.list.SetComputeRootSignature(&worker.root);
-                list.list.SetPipelineState(&worker.pso);
-                list.list.SetComputeRootUnorderedAccessView(0, hits_gpu);
-                list.list.ExecuteIndirect(&signature, 1, &scratch, 0, None, 0);
+                list.list().SetComputeRootSignature(&worker.root);
+                list.list().SetPipelineState(&worker.pso);
+                list.list().SetComputeRootUnorderedAccessView(0, hits_gpu);
+                list.list().ExecuteIndirect(&signature, 1, &scratch, 0, None, 0);
             }
             list.close();
             assert_eq!(host.log_messages(), None, "the debug layer found an error");
@@ -2882,10 +2882,10 @@ void main(uint3 g : SV_GroupID, uint i : SV_GroupIndex) {
         let scratch = bound(&list, (&small, 0), None, (KIND_DISPATCH, STRIDE, 1)).unwrap();
         // SAFETY: as above.
         unsafe {
-            list.list.SetComputeRootSignature(&worker.root);
-            list.list.SetPipelineState(&worker.pso);
-            list.list.SetComputeRootUnorderedAccessView(0, hits_gpu);
-            list.list.ExecuteIndirect(&signature, 1, &scratch, 0, None, 0);
+            list.list().SetComputeRootSignature(&worker.root);
+            list.list().SetPipelineState(&worker.pso);
+            list.list().SetComputeRootUnorderedAccessView(0, hits_gpu);
+            list.list().ExecuteIndirect(&signature, 1, &scratch, 0, None, 0);
         }
         list.close();
         assert_eq!(host.log_messages(), None, "the debug layer found an error");
@@ -3051,12 +3051,12 @@ void main(uint3 g : SV_GroupID, uint i : SV_GroupIndex) {
                 // SAFETY: an open list; the worker's root signature and
                 // pipeline; buffers the test holds until the list has run.
                 unsafe {
-                    list.list.SetComputeRootSignature(&worker.root);
-                    list.list.SetPipelineState(&worker.pso);
-                    list.list.SetComputeRootUnorderedAccessView(0, hits_gpu);
+                    list.list().SetComputeRootSignature(&worker.root);
+                    list.list().SetPipelineState(&worker.pso);
+                    list.list().SetComputeRootUnorderedAccessView(0, hits_gpu);
                     for i in 0..groups.len() as u64 {
                         let at = i * u64::from(STEP);
-                        list.list.ExecuteIndirect(&signature, 1, &scratch, at, None, 0);
+                        list.list().ExecuteIndirect(&signature, 1, &scratch, at, None, 0);
                     }
                 }
             }
@@ -3380,14 +3380,14 @@ void main(uint3 group : SV_GroupID, uint3 thread : SV_DispatchThreadID) {
                 // SAFETY: an open list; the worker's root signature and
                 // pipeline; buffers the test holds until the list has run.
                 unsafe {
-                    list.list.SetComputeRootSignature(&worker.root);
-                    list.list.SetPipelineState(&worker.pso);
-                    list.list.SetComputeRootUnorderedAccessView(0, hits_gpu);
+                    list.list().SetComputeRootSignature(&worker.root);
+                    list.list().SetPipelineState(&worker.pso);
+                    list.list().SetComputeRootUnorderedAccessView(0, hits_gpu);
                 }
                 for (id, record) in [(1u64, 3 + k % 4), (2, 5), (1, 0), (2, 5)] {
                     let at = table.place(id, u64::from(record) * 32, 2).unwrap();
                     // SAFETY: as above.
-                    unsafe { list.list.ExecuteIndirect(&signature, 1, &scratch, at, None, 0) };
+                    unsafe { list.list().ExecuteIndirect(&signature, 1, &scratch, at, None, 0) };
                     expected += record + if id == 1 { 1 } else { 100 };
                 }
             }
@@ -3440,9 +3440,9 @@ void main(uint3 group : SV_GroupID, uint3 thread : SV_DispatchThreadID) {
         // SAFETY: an open list; the worker's root signature and pipeline;
         // buffers the test holds until the list has run.
         unsafe {
-            list.list.SetComputeRootSignature(&worker.root);
-            list.list.SetPipelineState(&worker.pso);
-            list.list.SetComputeRootUnorderedAccessView(0, hits_gpu);
+            list.list().SetComputeRootSignature(&worker.root);
+            list.list().SetPipelineState(&worker.pso);
+            list.list().SetComputeRootUnorderedAccessView(0, hits_gpu);
         }
         let call = |calls, at| merge::Call {
             calls,

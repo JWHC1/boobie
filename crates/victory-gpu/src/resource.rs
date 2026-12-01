@@ -4561,12 +4561,12 @@ mod tests {
         };
         // SAFETY: an open list, live resources, locations in the host layout.
         unsafe {
-            back.list.ResourceBarrier(&[crate::host::transition(
+            back.list().ResourceBarrier(&[crate::host::transition(
                 host_image,
                 D3D12_RESOURCE_STATES(before as i32),
                 D3D12_RESOURCE_STATE_COPY_SOURCE,
             )]);
-            back.list.CopyTextureRegion(
+            back.list().CopyTextureRegion(
                 (&raw const out_to).cast(),
                 0,
                 0,
@@ -4727,7 +4727,7 @@ mod tests {
         // SAFETY: an open list and live resources; the two textures are one
         // size in one format family.
         unsafe {
-            let l = &list.list;
+            let l = &list.list();
             // The pattern into the twin, the twin into the depth texture.
             l.ResourceBarrier(&[moved(twin, written, dest), moved(host_depth, tested, dest)]);
             l.CopyTextureRegion(&whole(twin), 0, 0, 0, &rows(&upload, 0), None);
@@ -4904,7 +4904,7 @@ mod tests {
         let fill = host.new_list().unwrap();
         // SAFETY: an open list and live resources.
         unsafe {
-            let l = &fill.list;
+            let l = &fill.list();
             l.ResourceBarrier(&[moved(twin, written, dest)]);
             l.CopyTextureRegion(&whole(twin, 0), 0, 0, 0, &rows(&upload, pattern_rows), None);
             l.ResourceBarrier(&[moved(twin, dest, written)]);
@@ -4926,7 +4926,7 @@ mod tests {
         let back = host.new_list().unwrap();
         // SAFETY: an open list and live resources; a whole subresource.
         unsafe {
-            let l = &back.list;
+            let l = &back.list();
             l.ResourceBarrier(&[moved(host_depth, state, source)]);
             let (to, from) = (rows(&readback, plane), whole(host_depth, 1));
             l.CopyTextureRegion(&to, 0, 0, 0, &from, None);
@@ -5131,7 +5131,7 @@ mod tests {
         let fill = host.new_list().unwrap();
         // SAFETY: an open list and live resources.
         unsafe {
-            let l = &fill.list;
+            let l = &fill.list();
             l.ResourceBarrier(&[moved(plane, written, dest)]);
             l.CopyTextureRegion(&whole(plane), 0, 0, 0, &rows(&upload, rows_of(53)), None);
             l.ResourceBarrier(&[moved(plane, dest, written)]);
@@ -5220,7 +5220,7 @@ float4 lit() : SV_Target { return 1.0; }
         let back = host.new_list().unwrap();
         // SAFETY: an open list and live resources and views.
         unsafe {
-            let l = &back.list;
+            let l = &back.list();
             if state != tested {
                 l.ResourceBarrier(&[moved(host_depth, state, tested)]);
             }

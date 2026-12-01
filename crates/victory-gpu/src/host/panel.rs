@@ -377,7 +377,7 @@ impl Panel {
             buffers.write(&self.lines);
         }
         let (w, h) = size(scale);
-        let list = &list.list;
+        let list = &list.list();
         // SAFETY: an open list and live resources; the box lies within both.
         unsafe {
             if std::mem::take(&mut buffers.fresh) {

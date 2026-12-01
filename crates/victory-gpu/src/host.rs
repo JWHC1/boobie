@@ -335,8 +335,12 @@ pub(crate) fn mapped(device: &ID3D12Device) -> windows::core::Result<()> {
     Ok(())
 }
 
+/// Since the start: barrier calls recorded for transitions held back
+/// ([`HostList::defer_transition`]), and the transitions in them.
+pub(crate) static BARRIER_CALLS: [std::sync::atomic::AtomicU64; 2] = [const { std::sync::atomic::AtomicU64::new(0) }; 2];
+
 /// Times, microseconds and the longest of [`mapped`].
-static MAPPED: [std::sync::atomic::AtomicU64; 3] = [const { std::sync::atomic::AtomicU64::new(0) }; 3];
+static MAPPED:[std::sync::atomic::AtomicU64; 3] = [const { std::sync::atomic::AtomicU64::new(0) }; 3];
 
 /// New memory (made with [`not_resident`]) is resident when this returns.
 pub(crate) fn resident(device: &ID3D12Device, object: &impl Interface) -> windows::core::Result<()> {
@@ -1283,6 +1287,78 @@ pub(crate) fn warp_adapter() -> windows::core::Result<IDXGIAdapter> {
 
 #[cfg(test)]
 mod tests {
+    /// Transitions held back are recorded together, before any command
+    /// recorded after them; a texture's second transition records those
+    /// held first (never two of one texture in a call); closing records
+    /// them, and a reset list holds none.
+    #[test]
+    fn held_back_transitions_are_recorded_together_and_in_order() {
+        use super::*;
+        let Some(host) = host() else {
+            return; // no host GPU here
+        };
+        let buffer = || -> ID3D12Resource {
+            let mut made: Option<ID3D12Resource> = None;
+            // SAFETY: plain object creation with a valid description.
+            unsafe {
+                host.device
+                    .CreateCommittedResource(
+                        &D3D12_HEAP_PROPERTIES { Type: D3D12_HEAP_TYPE_DEFAULT, ..Default::default() },
+                        D3D12_HEAP_FLAG_NONE,
+                        &D3D12_RESOURCE_DESC {
+                            Dimension: D3D12_RESOURCE_DIMENSION_BUFFER,
+                            Width: 256,
+                            Height: 1,
+                            DepthOrArraySize: 1,
+                            MipLevels: 1,
+                            SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
+                            Layout: D3D12_TEXTURE_LAYOUT_ROW_MAJOR,
+                            ..Default::default()
+                        },
+                        D3D12_RESOURCE_STATE_COMMON,
+                        None,
+                        &mut made,
+                    )
+                    .unwrap();
+            }
+            made.unwrap()
+        };
+        let (a, b) = (buffer(), buffer());
+        let held = |list: &HostList| list.barriers.lock().unwrap().len();
+        let pending = |list: &HostList| list.has_barriers.load(Ordering::Acquire);
+        const COMMON: u32 = 0;
+        const DEST: u32 = 0x400;
+        const SOURCE: u32 = 0x800;
+        let list = host.new_list().unwrap();
+        list.defer_transition(&a, COMMON, DEST);
+        list.defer_transition(&b, COMMON, DEST);
+        assert_eq!((held(&list), pending(&list)), (2, true));
+        // `a` again: the two held are recorded first, in one call.
+        let calls = BARRIER_CALLS[0].load(Ordering::Relaxed);
+        list.defer_transition(&a, DEST, SOURCE);
+        assert_eq!(held(&list), 1);
+        assert!(BARRIER_CALLS[0].load(Ordering::Relaxed) > calls);
+        // Any command recorded after them comes after them.
+        // SAFETY: an open list; `a` is a copy source and `b` a copy
+        // destination once the barriers held are recorded.
+        unsafe { list.list().CopyResource(&b, &a) };
+        assert_eq!((held(&list), pending(&list)), (0, false));
+        list.defer_transition(&a, SOURCE, COMMON);
+        list.defer_transition(&b, DEST, COMMON);
+        // Closing records them: the runtime takes the list as valid.
+        // SAFETY: our open list.
+        unsafe { list.list().Close() }.unwrap();
+        assert_eq!((held(&list), pending(&list)), (0, false));
+        // Reset and recorded into again: held back afresh, recorded at close.
+        list.reset();
+        assert_eq!((held(&list), pending(&list)), (0, false));
+        list.defer_transition(&a, COMMON, DEST);
+        assert_eq!((held(&list), pending(&list)), (1, true));
+        // SAFETY: our open list.
+        unsafe { list.list().Close() }.unwrap();
+        assert_eq!((held(&list), pending(&list)), (0, false));
+    }
+
     /// A list of ours is found by its name, with the debug layer's note or not.
     #[cfg(feature = "diagnostics")]
     #[test]
@@ -1469,8 +1545,16 @@ const BATCHES: u32 = 8;
 /// A host command list and its allocator, always used together.
 pub(crate) struct HostList {
     allocator: ID3D12CommandAllocator,
-    pub(crate) list: ID3D12GraphicsCommandList,
-    pub(crate) list6: Option<ID3D12GraphicsCommandList6>,
+    /// The list itself: recorded into only through [`HostList::list`] and
+    /// [`HostList::list6`], which first record the transitions held back
+    /// ([`HostList::defer_transition`]).
+    cmd: ID3D12GraphicsCommandList,
+    cmd6: Option<ID3D12GraphicsCommandList6>,
+    /// Transitions held back to be recorded as one barrier call: by
+    /// texture (a borrowed pointer the list's states keep alive), from and
+    /// to. `has_barriers` says whether there are any, without the lock.
+    barriers: Mutex<Vec<(usize, u32, u32)>>,
+    has_barriers: std::sync::atomic::AtomicBool,
     /// Work for submission time, in recorded order.
     deferred: Mutex<Deferred>,
     /// Upload memory for data the list's draws make (expanded vertices),
@@ -5112,8 +5196,10 @@ impl Host {
             }
             Ok(HostList {
                 allocator,
-                list,
-                list6,
+                cmd: list,
+                cmd6: list6,
+                barriers: Mutex::default(),
+                has_barriers: std::sync::atomic::AtomicBool::new(false),
                 deferred: Mutex::default(),
                 scratch: Mutex::default(),
                 states: Mutex::default(),
@@ -7091,7 +7177,7 @@ impl Host {
             if let Some(prelude) = list.prelude(&uploads) {
                 lists.push(Some(prelude));
             }
-            lists.push(list.list.cast().ok());
+            lists.push(list.list().cast().ok());
         }
         batch.fill();
         stage.next("submit: the last refreshes");
@@ -7500,7 +7586,7 @@ impl Host {
             while let Some(p) = node.as_ref() {
                 let done = p.pLastBreadcrumbValue.as_ref().copied().unwrap_or(0);
                 let ours = p.pCommandList.as_ref().map(|l| l.as_raw());
-                let index = runs.iter().position(|r| Some(r.list.as_raw()) == ours);
+                let index = runs.iter().position(|r| Some(r.list().as_raw()) == ours);
                 progress.push(format!("{done}/{} {index:?}", p.BreadcrumbCount));
                 node = p.pNext;
             }
@@ -7516,7 +7602,7 @@ impl Host {
                         p.BreadcrumbCount, history[done as usize].0
                     ));
                     let list = p.pCommandList.as_ref().map(|l| l.as_raw());
-                    let run = runs.iter().find(|r| Some(r.list.as_raw()) == list);
+                    let run = runs.iter().find(|r| Some(r.list().as_raw()) == list);
                     let named = [
                         (!p.pCommandListDebugNameW.is_null()).then(|| p.pCommandListDebugNameW.to_string().unwrap_or_default()),
                         (!p.pCommandListDebugNameA.is_null()).then(|| {
@@ -7726,6 +7812,80 @@ impl Host {
 }
 
 impl HostList {
+    /// The command list, to record into: the transitions held back are
+    /// recorded first, so every command recorded through it comes after
+    /// the barriers asked for before it.
+    pub(crate) fn list(&self) -> &ID3D12GraphicsCommandList {
+        self.flush_barriers();
+        &self.cmd
+    }
+
+    /// As [`HostList::list`], the list's sixth interface (mesh dispatches)
+    /// if the driver has it.
+    pub(crate) fn list6(&self) -> &Option<ID3D12GraphicsCommandList6> {
+        self.flush_barriers();
+        &self.cmd6
+    }
+
+    /// A transition of `texture` from `before` to `after`, recorded with
+    /// the next command (any use of [`HostList::list`]) together with the
+    /// others held back by then: one barrier call instead of one each.
+    /// A second transition of a texture already held back records those
+    /// held first, so a texture's transitions keep their order and never
+    /// share a call.
+    pub(crate) fn defer_transition(&self, texture: &ID3D12Resource, before: u32, after: u32) {
+        use std::sync::atomic::Ordering;
+        let key = texture.as_raw() as usize;
+        let mut held = self.barriers.lock().unwrap_or_else(|e| e.into_inner());
+        if held.iter().any(|&(t, ..)| t == key) {
+            Self::record_barriers(&self.cmd, &mut held);
+        }
+        held.push((key, before, after));
+        self.has_barriers.store(true, Ordering::Release);
+    }
+
+    /// Records the transitions held back ([`HostList::defer_transition`]).
+    pub(crate) fn flush_barriers(&self) {
+        use std::sync::atomic::Ordering;
+        if !self.has_barriers.load(Ordering::Acquire) {
+            return;
+        }
+        let mut held = self.barriers.lock().unwrap_or_else(|e| e.into_inner());
+        Self::record_barriers(&self.cmd, &mut held);
+        self.has_barriers.store(false, Ordering::Release);
+    }
+
+    fn record_barriers(cmd: &ID3D12GraphicsCommandList, held: &mut Vec<(usize, u32, u32)>) {
+        if held.is_empty() {
+            return;
+        }
+        let barriers: Vec<D3D12_RESOURCE_BARRIER> = held
+            .drain(..)
+            .filter_map(|(texture, before, after)| {
+                let raw = texture as *mut std::ffi::c_void;
+                // SAFETY: a live texture: the list's states hold its copy
+                // until the list is reset, and these are recorded before.
+                let texture = unsafe { ID3D12Resource::from_raw_borrowed(&raw) }?;
+                Some(transition(
+                    texture,
+                    D3D12_RESOURCE_STATES(before as i32),
+                    D3D12_RESOURCE_STATES(after as i32),
+                ))
+            })
+            .collect();
+        let calls = BARRIER_CALLS[0].fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
+        let held = BARRIER_CALLS[1].fetch_add(barriers.len() as u64, std::sync::atomic::Ordering::Relaxed)
+            + barriers.len() as u64;
+        if calls >= 1 << 12 && calls.is_power_of_two() {
+            tracing::info!(
+                "transitions held back and recorded together, since the start: {held} in {calls} barrier calls ({:.2} a call; 1.00 is one call each, as before)",
+                held as f64 / calls as f64
+            );
+        }
+        // SAFETY: an open list and live textures.
+        unsafe { cmd.ResourceBarrier(&barriers) };
+    }
+
     /// The timestamp heap and its read-back buffer (diagnostics, timing on).
     #[cfg(feature = "diagnostics")]
     fn stamps(&self) -> Option<&(ID3D12QueryHeap, ID3D12Resource)> {
@@ -7820,12 +7980,12 @@ impl HostList {
             let count = (self.notes.lock().unwrap_or_else(|e| e.into_inner()).len() as u32).min(STAMPS - 1);
             // SAFETY: an open list, our heap and read-back buffer.
             unsafe {
-                self.list.EndQuery(heap, D3D12_QUERY_TYPE_TIMESTAMP, count);
-                self.list.ResolveQueryData(heap, D3D12_QUERY_TYPE_TIMESTAMP, 0, count + 1, back, 0);
+                self.list().EndQuery(heap, D3D12_QUERY_TYPE_TIMESTAMP, count);
+                self.list().ResolveQueryData(heap, D3D12_QUERY_TYPE_TIMESTAMP, 0, count + 1, back, 0);
             }
         }
         // SAFETY: our list.
-        if let Err(e) = unsafe { self.list.Close() } {
+        if let Err(e) = unsafe { self.list().Close() } {
             fail(format_args!(
                 "a host command list did not close ({e}): a command recorded into it was invalid"
             ));
@@ -7900,7 +8060,7 @@ impl HostList {
         }
         FRESH_OPEN[2].fetch_add(1, Ordering::Relaxed);
         // SAFETY: our list, open; what went into it goes with the reset.
-        let _ = unsafe { self.list.Close() };
+        let _ = unsafe { self.list().Close() };
         false
     }
 
@@ -7930,6 +8090,10 @@ impl HostList {
         let left_open = self.still_left_open();
         self.changed_something();
         self.holding.store(false, Ordering::Relaxed);
+        // Transitions held back belong to the recording the reset drops
+        // (a closed list has none: closing records them).
+        self.barriers.lock().unwrap_or_else(|e| e.into_inner()).clear();
+        self.has_barriers.store(false, Ordering::Release);
         *self.indirect_run.lock().unwrap_or_else(|e| e.into_inner()) = None;
         #[cfg(feature = "diagnostics")]
         let started = std::time::Instant::now();
@@ -7967,7 +8131,7 @@ impl HostList {
             let reset = unsafe {
                 self.allocator
                     .Reset()
-                    .and_then(|()| self.list.Reset(&self.allocator, None))
+                    .and_then(|()| self.list().Reset(&self.allocator, None))
             };
             if let Err(e) = reset {
                 fail(format_args!("a host command list did not reset ({e})"));
@@ -8020,7 +8184,7 @@ impl HostList {
             && let Some(held) = held.take()
         {
             self.holding.store(false, Ordering::Relaxed);
-            held.record(&self.list, run);
+            held.record(&self.list(), run);
         }
     }
 
@@ -8108,7 +8272,7 @@ impl HostList {
                 D3D12_RESOURCE_STATES(wanted as i32),
             );
             // SAFETY: an open list and a live texture.
-            unsafe { self.list.ResourceBarrier(&[barrier]) };
+            unsafe { self.list().ResourceBarrier(&[barrier]) };
         }
     }
 
@@ -8210,7 +8374,7 @@ impl HostList {
         let Some(plane) = &twin.plane else { return };
         self.settle(depth, DEPTH_WRITE);
         self.settle(plane, PIXEL_SHADER_RESOURCE);
-        record_plane_pass(&self.list, &depth.texture, &plane.texture);
+        record_plane_pass(&self.list(), &depth.texture, &plane.texture);
         self.settle(plane, UNORDERED_ACCESS);
     }
 
@@ -8233,7 +8397,7 @@ impl HostList {
         };
         self.settle(from, COPY_SOURCE);
         self.settle(to, COPY_DEST);
-        record_twin_copy(&self.list, &depth.texture, twin, colour);
+        record_twin_copy(&self.list(), &depth.texture, twin, colour);
         self.settle(&twin.colour, UNORDERED_ACCESS);
     }
 
@@ -8292,7 +8456,7 @@ impl HostList {
         let wanted = std::mem::take(&mut self.deferred().back_wanted);
         for target in wanted {
             self.settle(&target.copy, COPY_SOURCE);
-            if let Some(back) = crate::texback::record(&self.list, target) {
+            if let Some(back) = crate::texback::record(&self.list(), target) {
                 self.deferred().texture_backs.push(back);
             }
         }
@@ -8484,7 +8648,7 @@ impl HostList {
             let at = self.notes.lock().unwrap_or_else(|e| e.into_inner()).len() as u32;
             if let Some((heap, _)) = self.stamps() && at < STAMPS - 1 {
                 // SAFETY: an open list and our query heap.
-                unsafe { self.list.EndQuery(heap, D3D12_QUERY_TYPE_TIMESTAMP, at) };
+                unsafe { self.list().EndQuery(heap, D3D12_QUERY_TYPE_TIMESTAMP, at) };
             }
             let what = what();
             crate::capture::op(std::ptr::from_ref(self) as usize, || what.clone());
@@ -8492,7 +8656,7 @@ impl HostList {
             const UNICODE: u32 = 0;
             // SAFETY: an open list; the marker is copied when recorded.
             unsafe {
-                self.list.SetMarker(UNICODE, Some(text.as_ptr().cast()), 2 * text.len() as u32)
+                self.list().SetMarker(UNICODE, Some(text.as_ptr().cast()), 2 * text.len() as u32)
             };
             self.notes
                 .lock()
@@ -8802,7 +8966,7 @@ impl HostList {
         if !card_budget() {
             return None;
         }
-        self.list.cast::<ID3D12GraphicsCommandList2>().ok()?;
+        self.list().cast::<ID3D12GraphicsCommandList2>().ok()?;
         let buffer = host()?.uav_buffer(256)?;
         name(&buffer, || "indirect budget".to_owned());
         Some(buffer)
@@ -8812,7 +8976,7 @@ impl HostList {
     /// copy of the budget: common, written as a copy, then left for
     /// unordered access until the list closes ([`HostList::card_budget_out`]).
     fn zero_card_budget(&self, card: &ID3D12Resource) {
-        let Ok(list2) = self.list.cast::<ID3D12GraphicsCommandList2>() else {
+        let Ok(list2) = self.list().cast::<ID3D12GraphicsCommandList2>() else {
             return;
         };
         // SAFETY: a live buffer.
@@ -8824,13 +8988,13 @@ impl HostList {
         // SAFETY: an open list; the buffer is the list's own and in the
         // common state at the start of every recording.
         unsafe {
-            self.list.ResourceBarrier(&[transition(
+            self.list().ResourceBarrier(&[transition(
                 card,
                 D3D12_RESOURCE_STATE_COMMON,
                 D3D12_RESOURCE_STATE_COPY_DEST,
             )]);
             list2.WriteBufferImmediate(zeros.len() as u32, zeros.as_ptr(), None);
-            self.list.ResourceBarrier(&[transition(
+            self.list().ResourceBarrier(&[transition(
                 card,
                 D3D12_RESOURCE_STATE_COPY_DEST,
                 D3D12_RESOURCE_STATE_UNORDERED_ACCESS,
@@ -8853,13 +9017,13 @@ impl HostList {
         // SAFETY: an open list; both buffers are the list's own. The
         // mapped one is promoted from common to the copy destination.
         unsafe {
-            self.list.ResourceBarrier(&[transition(
+            self.list().ResourceBarrier(&[transition(
                 card,
                 D3D12_RESOURCE_STATE_UNORDERED_ACCESS,
                 D3D12_RESOURCE_STATE_COPY_SOURCE,
             )]);
-            self.list.CopyBufferRegion(mapped, 4, card, 4, 16);
-            self.list.ResourceBarrier(&[transition(
+            self.list().CopyBufferRegion(mapped, 4, card, 4, 16);
+            self.list().ResourceBarrier(&[transition(
                 card,
                 D3D12_RESOURCE_STATE_COPY_SOURCE,
                 D3D12_RESOURCE_STATE_COMMON,
@@ -8929,7 +9093,7 @@ impl HostList {
         if !barriers.is_empty() {
             // SAFETY: an open list and live buffers this recording left in
             // `INDIRECT_ARGUMENT`.
-            unsafe { self.list.ResourceBarrier(&barriers) };
+            unsafe { self.list().ResourceBarrier(&barriers) };
         }
     }
 
@@ -8954,7 +9118,7 @@ impl HostList {
         );
         // SAFETY: an open list and a live buffer this recording left in
         // `INDIRECT_ARGUMENT`.
-        unsafe { self.list.ResourceBarrier(&[barrier]) };
+        unsafe { self.list().ResourceBarrier(&[barrier]) };
     }
 
     /// The state the list's indirect scratch buffer `scratch` is in at this
@@ -11555,7 +11719,7 @@ impl Host {
             };
             copy.reset();
             copy.keep(texture);
-            let list = &copy.list;
+            let list = &copy.list();
             let composed = if let Some((over, over_state, base_fmt, over_fmt)) = planes {
                 copy.keep(over);
                 if let Some(composer) = p.composer.as_mut() {
