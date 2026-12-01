@@ -48,7 +48,12 @@ Never commit or push code that fails any of these.
 - Exit code 2 means the game or launcher holds a file open: nothing was copied. Ask the user to
   close the game and launcher, then run it again. Never kill their processes.
 - Run the game from the test install, not from `target\release`, so builds never fight a
-  running game for file locks.
+  running game for file locks. Always the same folder: the driver compiles all ~88,000
+  pipelines anew the first time from a folder (30-60 min on the 3070).
+- A play test only counts if the launcher's "Compiling pipelines" step was not skipped.
+  Before judging a run, check the log's fps lines: "dropped N without a host pipeline" in the
+  thousands means missing pipelines, not a bug of the build (2026-12-02: the first P1+P2 run
+  dropped 1,000-2,500 draws a frame and looked blurry and wrong for that reason too).
 - Settings (`%LOCALAPPDATA%\foxhound\launcher.ini`), logs (`%LOCALAPPDATA%\foxhound\logs`),
   saves (`%LOCALAPPDATA%\victory\data`) and caches (`%LOCALAPPDATA%\victory\cache`) are shared
   with any other install. In the test launcher, never press "Desktop shortcut": it retargets
