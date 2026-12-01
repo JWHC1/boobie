@@ -993,19 +993,54 @@ pub(crate) fn made_host() -> Option<&'static Host> {
 /// The host GPU, created on first use; `None` without one (a run then
 /// behaves as before: nothing executes).
 /// The most of the card's memory taken as this process's budget, in bytes, whatever the system
-/// gives (`VICTORY_VRAM_BUDGET_MB=<n>`, 2048 at least; not given: the system's budget). The
-/// texture queue's line, the card copies of title buffers and what is kept for render targets
-/// are all sized from the budget, so a smaller one leaves the rest of the card to other
-/// programs, and keeps a card with little memory from being filled to the point where the
-/// system moves its memory into the PC's.
-fn vram_budget_cap() -> Option<u64> {
+/// gives ([`budget_cap_for`]; `dedicated`: the card's own memory, asked at most once). The
+/// texture queue's line, the card copies of title buffers, the empty texture blocks kept and
+/// what is kept for render targets are all sized from the budget, so a smaller one leaves the
+/// rest of the card to other programs, and keeps a card with little memory from being filled
+/// to the point where the system moves its memory into the PC's.
+fn vram_budget_cap(dedicated: impl FnOnce() -> Option<u64>) -> Option<u64> {
     static CAP: OnceLock<Option<u64>> = OnceLock::new();
     *CAP.get_or_init(|| {
-        let mb = std::env::var("VICTORY_VRAM_BUDGET_MB").ok()?.trim().parse::<u64>().ok()?;
-        let mb = mb.max(2048);
-        tracing::info!(mb, "the card's memory: no more than this is taken as the budget (VICTORY_VRAM_BUDGET_MB)");
-        Some(mb << 20)
+        let asked = std::env::var("VICTORY_VRAM_BUDGET_MB").ok();
+        let own = if asked.is_none() { dedicated() } else { None };
+        let cap = budget_cap_for(asked.as_deref(), own);
+        match (asked.is_some(), cap) {
+            (true, Some(cap)) => {
+                tracing::info!(mb = cap >> 20, "the card's memory: no more than this is taken as the budget (VICTORY_VRAM_BUDGET_MB)")
+            }
+            (false, Some(cap)) => tracing::info!(
+                mb = cap >> 20,
+                own_memory_mb = own.unwrap_or(0) >> 20,
+                "a card with 8 GB of its own or less: no more than this is taken as the budget, so the system does not move its memory into the PC's (VICTORY_VRAM_BUDGET_MB=<n> sets another, =system: the system's)"
+            ),
+            _ => {}
+        }
+        cap
     })
+}
+
+/// A card with this much memory of its own or less is an 8 GB card or smaller (8 GB cards
+/// report 8,192 MB, some a little more).
+const SMALL_CARD: u64 = (8u64 << 30) + (256 << 20);
+
+/// The budget taken on such a card when none is asked for, in MB: below what the system
+/// gives an 8 GB card, so that with what is made without a room test (render targets, card
+/// copies of title buffers, upload buffers) the process stays under about 6.8 GB and the
+/// system has no cause to move the card's memory into the PC's. (On a card with less, the
+/// system's own budget is lower than this and is taken.)
+const SMALL_CARD_BUDGET_MB: u64 = 6800;
+
+/// [`vram_budget_cap`]'s rule. `asked`: `VICTORY_VRAM_BUDGET_MB` (`<n>`: n MB, 2048 at
+/// least; `system`, or what does not read as a number: the system's budget). Not asked:
+/// [`SMALL_CARD_BUDGET_MB`] on a card with [`SMALL_CARD`] bytes of its own (`dedicated`) or
+/// less, else the system's budget.
+fn budget_cap_for(asked: Option<&str>, dedicated: Option<u64>) -> Option<u64> {
+    match asked.map(str::trim) {
+        Some(asked) => asked.parse::<u64>().ok().map(|mb| mb.max(2048) << 20),
+        None => dedicated
+            .filter(|&own| own > 0 && own <= SMALL_CARD)
+            .map(|_| SMALL_CARD_BUDGET_MB << 20),
+    }
 }
 
 /// The host if it has been made (never makes it).
@@ -11901,8 +11936,14 @@ impl Host {
             );
             self.log_video_memory("right after that change");
         }
-        // (`VICTORY_VRAM_BUDGET_MB`: no more than that is taken as the budget)
-        let budget = vram_budget_cap().map_or(own.Budget, |cap| own.Budget.min(cap));
+        // (`VICTORY_VRAM_BUDGET_MB`, or a card of 8 GB or less: no more
+        // than that is taken as the budget)
+        let dedicated = || {
+            // SAFETY: a plain query that fills a structure of its own.
+            let desc = unsafe { adapter.cast::<IDXGIAdapter1>().ok()?.GetDesc1().ok()? };
+            Some(desc.DedicatedVideoMemory as u64)
+        };
+        let budget = vram_budget_cap(dedicated).map_or(own.Budget, |cap| own.Budget.min(cap));
         Some([budget, own.CurrentUsage, shared.Budget, shared.CurrentUsage])
     }
 
@@ -13389,6 +13430,29 @@ mod batch {   // Batch::texture_due lives here; `mod tests` is already taken at 
         assert_eq!(vram_keep_below(100 * gib, 90 * gib, 93 * gib).0, 600_000);
         assert_eq!(vram_keep_below(100 * gib, 92 * gib, 93 * gib), (5_000, 4 * gib));
         assert_eq!(vram_keep_below(100 * gib, 99 * gib, 93 * gib), (1_500, 11 * gib));
+    }
+
+    #[test]
+    fn small_cards_take_a_lower_budget_unless_one_is_asked_for() {
+        use super::budget_cap_for;
+        let (mib, gib) = (1u64 << 20, 1u64 << 30);
+        // Not asked: 6,800 MB on an 8 GB card (and on smaller ones, where
+        // the system's own budget is lower and wins), none on larger ones.
+        assert_eq!(budget_cap_for(None, Some(8 * gib)), Some(6800 * mib));
+        assert_eq!(budget_cap_for(None, Some(8 * gib + 200 * mib)), Some(6800 * mib));
+        assert_eq!(budget_cap_for(None, Some(6 * gib)), Some(6800 * mib));
+        assert_eq!(budget_cap_for(None, Some(10 * gib)), None);
+        assert_eq!(budget_cap_for(None, Some(12 * gib)), None);
+        // The card's memory not known, or none of its own: the system's.
+        assert_eq!(budget_cap_for(None, None), None);
+        assert_eq!(budget_cap_for(None, Some(0)), None);
+        // Asked: that, 2048 MB at least, on any card; `system` or what
+        // does not read as a number: the system's.
+        assert_eq!(budget_cap_for(Some("7168"), Some(8 * gib)), Some(7168 * mib));
+        assert_eq!(budget_cap_for(Some(" 9000 "), Some(12 * gib)), Some(9000 * mib));
+        assert_eq!(budget_cap_for(Some("1000"), Some(8 * gib)), Some(2048 * mib));
+        assert_eq!(budget_cap_for(Some("system"), Some(8 * gib)), None);
+        assert_eq!(budget_cap_for(Some("auto"), Some(8 * gib)), None);
     }
 
     #[test]
