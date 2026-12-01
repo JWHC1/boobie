@@ -335,6 +335,20 @@ pub(crate) fn mapped(device: &ID3D12Device) -> windows::core::Result<()> {
     Ok(())
 }
 
+/// Whether transitions are held back and recorded together
+/// ([`HostList::defer_transition`]; on by default, `VICTORY_BARRIER_BATCH=0`:
+/// each in a call of its own, as before).
+fn barrier_batch() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    *ON.get_or_init(|| {
+        let on = std::env::var("VICTORY_BARRIER_BATCH").map_or(true, |v| v.trim() != "0");
+        if !on {
+            tracing::info!("transitions recorded one call each (VICTORY_BARRIER_BATCH=0)");
+        }
+        on
+    })
+}
+
 /// Since the start: barrier calls recorded for transitions held back
 /// ([`HostList::defer_transition`]), and the transitions in them.
 pub(crate) static BARRIER_CALLS: [std::sync::atomic::AtomicU64; 2] = [const { std::sync::atomic::AtomicU64::new(0) }; 2];
@@ -1302,6 +1316,16 @@ mod tests {
         const DEST: u32 = 0x400;
         const SOURCE: u32 = 0x800;
         let list = host.new_list().unwrap();
+        if !barrier_batch() {
+            // `VICTORY_BARRIER_BATCH=0`: each recorded at once.
+            list.defer_transition(&a, COMMON, DEST);
+            assert_eq!((held(&list), pending(&list)), (0, false));
+            list.defer_transition(&a, DEST, COMMON);
+            assert_eq!((held(&list), pending(&list)), (0, false));
+            // SAFETY: our open list.
+            unsafe { list.list().Close() }.unwrap();
+            return;
+        }
         list.defer_transition(&a, COMMON, DEST);
         list.defer_transition(&b, COMMON, DEST);
         assert_eq!((held(&list), pending(&list)), (2, true));
@@ -7805,15 +7829,22 @@ impl HostList {
     /// A second transition of a texture already held back records those
     /// held first, so a texture's transitions keep their order and never
     /// share a call.
+    /// `VICTORY_BARRIER_BATCH=0`: each transition is recorded at once, in a
+    /// call of its own, as before.
     pub(crate) fn defer_transition(&self, texture: &ID3D12Resource, before: u32, after: u32) {
         use std::sync::atomic::Ordering;
         let key = texture.as_raw() as usize;
         let mut held = self.barriers.lock().unwrap_or_else(|e| e.into_inner());
-        if held.iter().any(|&(t, ..)| t == key) {
+        if !barrier_batch() || held.iter().any(|&(t, ..)| t == key) {
             Self::record_barriers(&self.cmd, &mut held);
         }
         held.push((key, before, after));
-        self.has_barriers.store(true, Ordering::Release);
+        if barrier_batch() {
+            self.has_barriers.store(true, Ordering::Release);
+        } else {
+            Self::record_barriers(&self.cmd, &mut held);
+            self.has_barriers.store(false, Ordering::Release);
+        }
     }
 
     /// Records the transitions held back ([`HostList::defer_transition`]).
