@@ -122,6 +122,15 @@ Never commit or push code that fails any of these.
     `D:\Games\foxhound-test\fidelityfx`; launcher "Frame Generation: AMD FSR 3, 2x"): bench run `fsr1`, on for every
     gameplay present (about 19 rendered, 38 shown a second), 17.8 fps rendered, picture right, no new warnings.
 
+- `VICTORY_HELPER_PRIORITY=2` (launcher default since a783db2, was 1): three bench runs a side, median the same, the
+  slowest tenth of frames 17.7-18.7 fps against 15.3-15.5.
+- Upstream readmet3xt-lab/foxhound 0.8.3 (2026-12-02; our base is its 390120a, history not shared: add the remote
+  `upstream` and rebase with `--onto upstream/main 94c3c5f`). Branch `upstream-sync` (local, not pushed) holds our
+  commits on it, without P2 and P4 (they conflicted and moved no fps). On this bench, with its launcher's new defaults
+  (`KEEP_SHOWN=2`, `QUEUE_SNAPSHOT=1`, `TEXTURE_STAGE_MS=24`, `PRESSURE_RELATIVE=1`, catch-up 0): 16.2 and 17.0 fps
+  against 19.2-19.5, 110 MB copied a frame against 55, and the first run at 0.2 fps (5 s frames, "no room" for
+  textures); it also wants a BCPack table file ("BCPack requests fail"). Not shipped. Its pipelines take 27 min to make.
+
 ## Texture pop-in (2026-12-02)
 
 - Not the room test: in play no texture was held back for room (without room they go to free space in
