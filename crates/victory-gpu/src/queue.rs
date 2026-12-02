@@ -1047,7 +1047,6 @@ extern "system" fn present(
             Shown { frame, resource },
         );
         called.end();
-        #[cfg(feature = "diagnostics")]
         frame_ends();
         return S_OK;
     }
@@ -1091,18 +1090,23 @@ extern "system" fn present(
     #[cfg(not(windows))]
     let _ = (planes, plane_parameters);
     called.end();
-    #[cfg(all(windows, feature = "diagnostics"))]
+    #[cfg(windows)]
     frame_ends();
     S_OK
 }
 
-/// Diagnostics: the title's present is over.
-#[cfg(all(windows, feature = "diagnostics"))]
+/// The title's present is over: the A/B phases (`crate::ab`, in every build)
+/// and, in diagnostics builds, the timeline and the fault book.
+#[cfg(windows)]
 fn frame_ends() {
-    crate::timeline::presented();
-    crate::faultbook::frame();
-    crate::ab::presented(|switch, was, will| {
-        if switch == "VICTORY_ASYNC_SUBMIT" && was && !will {
+    #[cfg(feature = "diagnostics")]
+    {
+        crate::timeline::presented();
+        crate::faultbook::frame();
+    }
+    crate::ab::presented(|_switch, _was, _will| {
+        #[cfg(feature = "diagnostics")]
+        if _switch == "VICTORY_ASYNC_SUBMIT" && _was && !_will {
             behind::leave();
         }
     });

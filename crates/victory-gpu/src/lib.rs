@@ -89,7 +89,7 @@ pub mod signature;
 #[cfg(windows)]
 pub mod streamline;
 mod switch;
-#[cfg(all(windows, feature = "diagnostics"))]
+#[cfg(windows)]
 mod ab;
 #[cfg(windows)]
 mod tdr;

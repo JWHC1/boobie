@@ -122,5 +122,9 @@ Never commit or push code that fails any of these.
   launcher log, on a fresh copy of profile 1's saves (`%LOCALAPPDATA%\victory\data-bench`, never the
   user's own `data`), presses Enter through the menus, lets the loaded save settle, logs ten frame-rate
   lines, and stops the process it started. `runstats.py` summarizes a log. About 5 minutes a run.
+- Faster and fairer than one run per side: `VICTORY_AB=<seconds>,<switch>[,..]` (now in every build, not only
+  diagnostics) flips switches read with `toggled!`/`asked_for!` while the game runs and logs "A/B phase N bits ..."
+  with each phase's frame times: both sides in one run and one scene. Write new switches with those macros.
+  `VICTORY_ASYNC_SUBMIT` is left out of it outside diagnostics builds.
 - It brings the game window to the front and sends keys there (never into another window). Ask the
   user before a series of runs if they may be using the PC.

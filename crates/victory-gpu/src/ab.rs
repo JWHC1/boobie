@@ -17,7 +17,12 @@ struct Asked {
 fn parse(text: &str) -> Option<Asked> {
     let mut parts = text.split(',').map(str::trim);
     let seconds = parts.next()?.parse::<f64>().ok().filter(|s| *s > 1.0)?;
-    let switches: Vec<String> = parts.filter(|s| !s.is_empty()).map(str::to_string).collect();
+    // Without diagnostics the line of submissions is not drained when its
+    // switch goes off (`queue::behind::leave`): that one does not change there.
+    let switches: Vec<String> = parts
+        .filter(|s| !s.is_empty() && (cfg!(feature = "diagnostics") || *s != "VICTORY_ASYNC_SUBMIT"))
+        .map(str::to_string)
+        .collect();
     (!switches.is_empty() && switches.len() <= 8).then_some(Asked { seconds, switches })
 }
 
@@ -30,6 +35,7 @@ fn asked() -> Option<&'static Asked> {
 static BITS: AtomicU32 = AtomicU32::new(0);
 
 /// Whether `switch` is on now, if it is one of those that change.
+#[cfg_attr(not(feature = "diagnostics"), allow(dead_code))]
 pub(crate) fn pick(switch: &str) -> Option<bool> {
     bit(switch).map(on)
 }
