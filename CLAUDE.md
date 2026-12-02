@@ -158,6 +158,13 @@ Never commit or push code that fails any of these.
     14 of 130 a frame kept (the title remaps or frees every frame), frame same.
   - Write-watch askings past the journal by caller: texture refreshes 360 cheap ones (2.6 ms), buffer refreshes 33
     (4 ms, mostly guarding), the descriptor heaps' `Tracked::take` 21 (2.7 ms).
+  - Upstream's `VICTORY_GUARD_FIRST` (guard_ahead beside the asking on the asking thread, on by default upstream),
+    ported as a switch (`local-bench\guard-first-port.patch`, not in the tree): the submitting thread's asking 6.7 ->
+    5.8 ms, frame within noise, but "a texture picked by index changed after its upload with nothing to tell" twice
+    as often on its side (102 against 53 lines in the same playing time; `local-bench\warnab.py`): not taken. Count
+    that warning per side in every A/B that touches guarding or asking.
+  - Overlapping submissions is blocked by the order the code relies on: a submission takes what goes up to the card
+    before the next one's refreshes write the CPU sides, and its card steps are planned from the flights in the air.
   What is left is many medium costs on one submitting thread. More fps needs overlapping one submission's refreshes
   with the next one's preparing (pipelining), not trimming single steps.
 
