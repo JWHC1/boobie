@@ -1923,9 +1923,9 @@ pub(crate) fn room(memory: Option<[u64; 4]>) -> bool {
             // foxhound #27 and #29 end in device hangs and "out of VRAM" with
             // the card 99-100 % of its budget and "room" still said. On the
             // bench (RTX 4070 SUPER, 12 GB) frame times stayed as they were.
-            if credited && used + REAL_MARGIN > budget {
+            if credited && near_budget(budget, used) {
                 let n = ROOM_REAL[0].fetch_add(1, Relaxed) + 1;
-                let on = crate::toggled!("VICTORY_ROOM_REAL");
+                let on = room_real();
                 if n == 1 || n.is_multiple_of(20_000) {
                     tracing::info!(
                         times = n,
@@ -1949,7 +1949,22 @@ pub(crate) fn room(memory: Option<[u64; 4]>) -> bool {
 /// How near its budget the card's memory in use may come before
 /// `VICTORY_ROOM_REAL` says there is no room ([`room`]).
 #[cfg(windows)]
-const REAL_MARGIN: u64 = 256 << 20;
+pub(crate) const REAL_MARGIN: u64 = 256 << 20;
+
+/// Whether the card's memory in use (`used`, as the system counts it) is
+/// within [`REAL_MARGIN`] of its budget: [`room`] then says no room although
+/// the free space of texture blocks would credit it, while `VICTORY_ROOM_REAL`
+/// is on ([`room_real`]).
+#[cfg(windows)]
+pub(crate) fn near_budget(budget: u64, used: u64) -> bool {
+    used + REAL_MARGIN > budget
+}
+
+/// `VICTORY_ROOM_REAL` (on unless `=0`): see [`room`].
+#[cfg(windows)]
+pub(crate) fn room_real() -> bool {
+    crate::toggled!("VICTORY_ROOM_REAL")
+}
 /// Since the start: askings of [`room`] that found room by the free space in
 /// texture blocks alone, with the card's memory in use at its budget.
 #[cfg(windows)]

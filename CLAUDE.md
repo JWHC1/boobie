@@ -106,6 +106,16 @@ Never commit or push code that fails any of these.
   A loss on the 3070 too, as on the 4070 SUPER. The launcher's switches are a local optimum on this
   PC; more fps needs changes to how much title memory is watched and refreshed per frame.
 
+## Texture pop-in (2026-12-02)
+
+- Not the room test: in play no texture was held back for room (without room they go to free space in
+  texture blocks, else the PC's memory). The pass over textures picked by index stops at its time
+  (`VICTORY_TEXSPK_PASS_MS=8`) in nearly every frame while an area loads: at 15-20 fps that is a third of
+  the streaming time per second the 8 ms was tuned for (40+ fps).
+- `VICTORY_TEXTURE_CATCHUP=1` (launcher, was `0`): bench world load, first-time textures 10.2/10.9 frames
+  late on average (worst 152/165) off, 4.0/2.2 (worst 49/35) on; steady fps 19.6/20.3 off, 19.8/17.9 on.
+  Compare more runs a side if steady fps is in doubt. `local-bench\burst.py` gives the lateness of a log.
+
 ## Unattended bench (no player needed)
 
 - `local-bench\` (git-ignored) holds `benchrun.ps1`: it starts the test install with the switches of a

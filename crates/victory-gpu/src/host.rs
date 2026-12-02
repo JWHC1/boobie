@@ -11444,12 +11444,29 @@ impl Meter {
                     crate::resource::room_terms(host().and_then(|h| h.video_memory()))
                 {
                     let weighed = used.saturating_sub(blocks) + buffers + targets;
+                    // As `crate::resource::room` decides it; and where a new
+                    // texture goes without room (`crate::resource::textures_in_pc`).
+                    let near = crate::resource::near_budget(budget << 20, used << 20) && crate::resource::room_real();
+                    let without = if crate::resource::textures_in_pc() {
+                        "new textures go to free space in texture blocks, else to the PC's memory"
+                    } else {
+                        "new textures wait"
+                    };
+                    let verdict = if weighed >= line {
+                        format!("no room, {without}")
+                    } else if near {
+                        format!(
+                            "no room: in use within {} MB of the budget (VICTORY_ROOM_REAL); {without}",
+                            crate::resource::REAL_MARGIN >> 20
+                        )
+                    } else {
+                        "room".to_owned()
+                    };
                     tracing::info!(
                         "the texture queue's room: {used} MB in use - {blocks} MB free in texture blocks + {buffers} MB kept for \
                          card copies of title buffers + {targets} MB kept for render targets = {weighed} MB against a line of \
-                         {line} MB ({:.1} % of a budget of {budget} MB): {}",
+                         {line} MB ({:.1} % of a budget of {budget} MB): {verdict}",
                         line as f64 * 100.0 / budget.max(1) as f64,
-                        if weighed < line { "room" } else { "no room, new textures wait" }
                     );
                 }
                 let [looks, mapped, same, staged, all, made, views] =
