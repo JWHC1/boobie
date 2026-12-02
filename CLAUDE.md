@@ -41,8 +41,10 @@ Never commit or push code that fails any of these.
 ## Deploy to the test install
 
 - After every verified release build and push, run `.\sync-test.ps1` (git-ignored, local) from the
-  repository root. It copies only `victory.exe`/`.pdb` (and `victory-diag.exe` if built) from
-  `target\release`, `Foxhound.exe` (rebuilt by `scripts\build-launcher.ps1` when `Launcher.cs`
+  repository root. It builds the layer as published (profile `dist`: fat LTO, `-C target-cpu=x86-64-v3`,
+  about 3 minutes, into `target\dist`) and copies `victory.exe`/`.pdb` from there (`-Plain`: the
+  everyday `target\release` build instead; `victory-diag.exe` from `target\release` if built),
+  `Foxhound.exe` (rebuilt by `scripts\build-launcher.ps1` when `Launcher.cs`
   changed) and the README/licence files into `D:\Games\foxhound-test`. It deletes nothing and
   never touches the user's folders or config there.
 - Exit code 2 means the game or launcher holds a file open: nothing was copied. Ask the user to
@@ -76,3 +78,12 @@ Never commit or push code that fails any of these.
   by kind. Next, from that split: keep a resident, mapped spare texture block ready; move
   `heap_textures` off the recording thread.
 - P5: bucketed LRU texture eviction and `SetResidencyPriority`.
+
+## Where the frame time goes (log of 2026-12-02, RTX 3070, 5900X, busy streets)
+
+- About 65 ms a frame, 15 fps, at 7,500 draws. The GPU is busy about 4 ms of it. The submitting
+  thread spends about 55 ms preparing: refreshes of host copies of title memory 18 ms (about 65 MB
+  in 9,300 ranges a frame, 8,100 known unchanged, on 8 `wide` threads), asking the write watch 9 ms,
+  planning steps done on the card 6 ms, copies in the card's memory 4-5 ms, waiting for flights 4 ms.
+- So recording and residency changes (P2-P4) do not move fps; the memory sync does. Read the
+  "preparing per frame, the submitting thread" lines before choosing what to speed up.
