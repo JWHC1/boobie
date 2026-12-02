@@ -732,8 +732,8 @@ pub(crate) fn ask_once(ranges: &[(usize, usize)]) {
 /// steps done on the card, which is made after the asking was begun, are
 /// asked there.
 pub(crate) fn first() -> bool {
-    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| once() && std::env::var_os("VICTORY_ASK_FIRST").is_some_and(|v| v == "1"))
+    // (Decided per submission: `VICTORY_AB` can turn it on and off while the title runs.)
+    once() && crate::asked_for!("VICTORY_ASK_FIRST")
 }
 
 /// A submission's one asking, begun by [`ask_first`]: whether it is made.
@@ -978,12 +978,15 @@ pub(crate) fn writes(start: usize, end: usize, guarded: bool) -> Option<(u64, Ve
 /// Like [`writes`], writing the `(page number, asking)` entries into `out` to
 /// avoid per-call heap allocations on hot refresh paths.
 pub(crate) fn writes_into(start: usize, end: usize, guarded: bool, out: &mut Vec<(usize, u64)>) -> Option<u64> {
+    use std::sync::atomic::Ordering::Relaxed;
     out.clear();
     // Guarding asks Windows about the pages and protects them: a lazy view
     // is none to it yet. (Not so a view in the books alone, which is
     // guarded there: [`use_soft_views`].)
     if guarded && soft().is_none() {
+        let t = std::time::Instant::now();
         materialize(start, end.saturating_sub(start));
+        WATCH_SPLIT[6].fetch_add(t.elapsed().as_nanos() as u64, Relaxed);
     }
     let (first, last) = (start / PAGE, end.div_ceil(PAGE));
     // Asked ahead with the submission's other ranges: the journal has it.
@@ -1011,14 +1014,29 @@ pub(crate) fn writes_into(start: usize, end: usize, guarded: bool, out: &mut Vec
     }
     // Asked, and the answer noted, with the range held: nothing else asks
     // about any of it in between.
+    let t = std::time::Instant::now();
     let _range = Asking::hold(first, last);
+    WATCH_SPLIT[0].fetch_add(t.elapsed().as_nanos() as u64, Relaxed);
     if let Some(known) = ahead(&journal(), out) {
         return Some(known);
     }
     let mut guards_asked = false;
     // (View memory read-only by our hand: the kernel would refuse.)
     let refused = guarded && light() && PROTECTED.any(first, last);
-    let pages = match if refused { None } else { kernel_written(first, last) } {
+    let t = std::time::Instant::now();
+    let asked = if refused { None } else { kernel_written(first, last) };
+    if !refused {
+        let ns = t.elapsed().as_nanos() as u64;
+        WATCH_SPLIT[1].fetch_add(ns, Relaxed);
+        WATCH_SPLIT[2].fetch_add(1, Relaxed);
+        WATCH_SPLIT[3].fetch_add(((last - first) * PAGE) as u64, Relaxed);
+        if ns > 200_000 {
+            WATCH_SPLIT[7].fetch_add(1, Relaxed);
+            WATCH_SPLIT[8].fetch_add(((last - first) * PAGE) as u64, Relaxed);
+        }
+    }
+    let t = std::time::Instant::now();
+    let pages = match asked {
         Some(pages) => pages,
         None => {
             guards_asked = true;
@@ -1039,6 +1057,8 @@ pub(crate) fn writes_into(start: usize, end: usize, guarded: bool, out: &mut Vec
                     slow(us);
                 }
             }
+            WATCH_SPLIT[4].fetch_add(t.elapsed().as_nanos() as u64, Relaxed);
+            WATCH_SPLIT[5].fetch_add(1, Relaxed);
             written?
         }
     };
@@ -1072,6 +1092,11 @@ pub(crate) fn writes_into(start: usize, end: usize, guarded: bool, out: &mut Vec
 /// taken whole, or 0) does not hold, as [`writes`] would answer with nothing
 /// asked: the submission's asking covers the range, or its blocks are known
 /// by their bits. `false` if something would have to be asked.
+/// Timing in [`writes_into`], all threads: waiting for the range's hold (ns), kernel askings
+/// (ns, calls, bytes walked), guarding (ns, calls), materializing (ns), kernel askings over
+/// 200 us (calls, bytes walked).
+pub(crate) static WATCH_SPLIT: [std::sync::atomic::AtomicU64; 9] = [const { std::sync::atomic::AtomicU64::new(0) }; 9];
+
 pub(crate) struct JournalRead(std::sync::RwLockReadGuard<'static, Journal>);
 
 pub(crate) fn read_journal() -> JournalRead {

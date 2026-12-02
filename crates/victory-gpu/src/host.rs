@@ -9648,6 +9648,14 @@ static SEND_SPLIT: [std::sync::atomic::AtomicU64; 16] = [const { std::sync::atom
 /// those known to copy nothing, and those done on several threads.
 static FLUSHES: [std::sync::atomic::AtomicU64; 4] = [const { std::sync::atomic::AtomicU64::new(0) }; 4];
 
+/// Since the last frame-rate line, nanoseconds of [`Batch::refresh_front`]
+/// by part: finding the spans (0), dropping those known to copy nothing on
+/// this thread (1), the asking ahead (2), the refreshes on the threads (3),
+/// the asking's end (4); microseconds of the refreshes summed over the
+/// threads (5); and nanoseconds of the longest refresh of each flush (6),
+/// which the flush cannot end before.
+static FRONT_PARTS: [std::sync::atomic::AtomicU64; 7] = [const { std::sync::atomic::AtomicU64::new(0) }; 7];
+
 /// Since the last frame-rate line, nanoseconds of the submitting thread
 /// around its submissions ([`Host::send_late`]): after one is sent, its
 /// flight noted in the line, what settled meanwhile and the landed lists
@@ -9769,6 +9777,47 @@ fn submit_split_line(frames: f64) {
         ms[14],
         ms[15],
     );
+    let front: [f64; 7] = std::array::from_fn(|i| FRONT_PARTS[i].swap(0, Ordering::Relaxed) as f64 / frames);
+    if front.iter().any(|&n| n > 0.0) {
+        tracing::info!(
+            "refreshes in front of submissions' steps, per frame: {:.2} ms finding the spans, {:.2} ms dropping those known to copy nothing (this thread), {:.2} ms asking ahead, {:.2} ms refreshing on the threads ({:.2} ms of the threads' time summed; the longest refresh of each flush {:.2} ms together), {:.2} ms ending the asking",
+            front[0] / 1e6,
+            front[1] / 1e6,
+            front[2] / 1e6,
+            front[3] / 1e6,
+            front[5] / 1e3,
+            front[6] / 1e6,
+            front[4] / 1e6,
+        );
+    }
+    let split: [f64; 7] = std::array::from_fn(|i| crate::shadow::REFRESH_SPLIT[i].swap(0, Ordering::Relaxed) as f64 / frames);
+    if split[4] > 0.0 {
+        tracing::info!(
+            "watched refreshes per frame, summed over threads: {:.0} refreshes, {:.2} ms asking the write watch ({:.0} askings over 200 us, {:.2} ms of it), {:.2} ms planning, {:.2} ms taking {:.1} MB",
+            split[4],
+            split[0] / 1e6,
+            split[5],
+            split[6] / 1e6,
+            split[1] / 1e6,
+            split[2] / 1e6,
+            split[3] / 1e6,
+        );
+    }
+    let w: [f64; 9] = std::array::from_fn(|i| crate::watch::WATCH_SPLIT[i].swap(0, Ordering::Relaxed) as f64 / frames);
+    if w[2] > 0.0 || w[5] > 0.0 {
+        tracing::info!(
+            "write watch per frame, all threads: {:.2} ms waiting for ranges held, {:.0} kernel askings {:.2} ms over {:.0} MB ({:.0} over 200 us walking {:.0} MB), {:.0} guardings {:.2} ms, {:.2} ms materializing",
+            w[0] / 1e6,
+            w[2],
+            w[1] / 1e6,
+            w[3] / 1e6,
+            w[7],
+            w[8] / 1e6,
+            w[5],
+            w[4] / 1e6,
+            w[6] / 1e6,
+        );
+    }
     let [begun, made_again, more] = [0, 1, 2].map(|i| ASKED_FIRST[i].swap(0, Ordering::Relaxed) as f64 / frames);
     if begun > 0.0 {
         tracing::info!(
@@ -10380,6 +10429,7 @@ impl Batch {
             GAPS[2].fetch_add(pieces, Ordering::Relaxed);
             GAPS[3].fetch_add(by.len() as u64, Ordering::Relaxed);
         }
+        let finding = std::time::Instant::now();
         let found = front_spans(self.touches.drain(..));
         let spans: Vec<_> = found
             .into_iter()
@@ -10393,6 +10443,7 @@ impl Batch {
         FLUSHES[1].fetch_add(spans.len() as u64, Ordering::Relaxed);
         let _flush = crate::timeline::span("refreshes of copies");
         let started = std::time::Instant::now();
+        FRONT_PARTS[0].fetch_add((started - finding).as_nanos() as u64, Ordering::Relaxed);
         let before = [0, 2].map(|i| PREPARING[i].load(Ordering::Relaxed));
         // Those known to copy nothing are said so here, unless they are very
         // many: then beside the others.
@@ -10407,12 +10458,18 @@ impl Batch {
             }
             FLUSHES[2].fetch_add((all - spans.len()) as u64, Ordering::Relaxed);
         }
+        let asking = std::time::Instant::now();
+        FRONT_PARTS[1].fetch_add((asking - started).as_nanos() as u64, Ordering::Relaxed);
         let ahead = !crate::watch::kept() && spans.len() > 1;
         if ahead {
             let ranges: Vec<(usize, usize)> = spans.iter().filter(|r| r.0.asked_ahead()).map(|r| (r.1, r.2)).collect();
             crate::watch::ask_ahead(&ranges);
         }
+        let working = std::time::Instant::now();
+        FRONT_PARTS[2].fetch_add((working - asking).as_nanos() as u64, Ordering::Relaxed);
         FLUSHES[3].fetch_add(spans.len() as u64, Ordering::Relaxed);
+        let longest = std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0));
+        let longest_in = longest.clone();
         crate::shadow::wide_chunks(
             due.len(),
             move |i| due[i].refresh(),
@@ -10443,16 +10500,23 @@ impl Batch {
                 }
                 for &idx in &need[..need_len] {
                     let (shadow, from, to) = &spans[idx];
+                    let one = std::time::Instant::now();
                     Self::update(shadow, *from, *to);
+                    longest_in.fetch_max(one.elapsed().as_nanos() as u64, Ordering::Relaxed);
                 }
             },
         );
+        FRONT_PARTS[6].fetch_add(longest.load(Ordering::Relaxed), Ordering::Relaxed);
+        let ending = std::time::Instant::now();
+        FRONT_PARTS[3].fetch_add((ending - working).as_nanos() as u64, Ordering::Relaxed);
         if ahead {
             crate::watch::ask_ahead_done();
         }
+        FRONT_PARTS[4].fetch_add(ending.elapsed().as_nanos() as u64, Ordering::Relaxed);
         // The time counted is the time it took, not the threads' sum.
         let took = started.elapsed().as_micros() as u64;
         let summed = [0, 2].map(|i| PREPARING[i].load(Ordering::Relaxed)).iter().zip(before).map(|(now, was)| now.saturating_sub(was)).collect::<Vec<_>>();
+        FRONT_PARTS[5].fetch_add(summed[0], Ordering::Relaxed);
         PREPARING[2].fetch_sub(summed[1], Ordering::Relaxed);
         PREPARING[0].fetch_sub(summed[0], Ordering::Relaxed);
         PREPARING[0].fetch_add(took, Ordering::Relaxed);

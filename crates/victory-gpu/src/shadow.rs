@@ -1960,6 +1960,10 @@ fn spin(there: impl Fn() -> bool) {
     }
 }
 
+/// Timing of watched refreshes ([`Shadow::update_free`]), summed over threads: asking the
+/// write watch, planning, taking (ns), bytes taken, refreshes, askings over 200 µs and their time.
+pub(crate) static REFRESH_SPLIT: [AtomicU64; 7] = [const { AtomicU64::new(0) }; 7];
+
 /// How many threads are kept for [`wide`]: three eighths of the logical processors, 2 to 8
 /// (`VICTORY_WIDE_THREADS=<n>`, 1 to 32, in its place). A quarter of them, 2 to 6, until
 /// 2026-11-27: on 16 logical processors 4 threads; with 8, the first cutscenes had 13
@@ -4712,15 +4716,28 @@ impl Shadow {
             static WRITTEN: std::cell::RefCell<Vec<(usize, u64)>> = const { std::cell::RefCell::new(Vec::new()) };
         }
         if self.watched.load(Ordering::Relaxed) != NOT_WATCHED {
+            let t0 = std::time::Instant::now();
+            let mut t1 = t0;
             let planned = WRITTEN.with_borrow_mut(|written| {
                 let now = crate::watch::writes_into(from, to, true, written)?;
+                t1 = std::time::Instant::now();
                 // (A range whose blocks rest after a write has no guard now.)
                 let guarded = self.watched.load(Ordering::Relaxed) == GUARDED || crate::watch::guarded(from, to);
                 self.watched.store(if guarded { GUARDED } else { 1 }, Ordering::Relaxed);
                 Some(self.plan_stale(from, to, now, written))
             });
             if let Some(runs) = planned {
+                let t2 = std::time::Instant::now();
                 let copied = self.take_all(runs);
+                REFRESH_SPLIT[0].fetch_add((t1 - t0).as_nanos() as u64, Ordering::Relaxed);
+                REFRESH_SPLIT[1].fetch_add((t2 - t1).as_nanos() as u64, Ordering::Relaxed);
+                REFRESH_SPLIT[2].fetch_add(t2.elapsed().as_nanos() as u64, Ordering::Relaxed);
+                REFRESH_SPLIT[3].fetch_add(copied as u64, Ordering::Relaxed);
+                REFRESH_SPLIT[4].fetch_add(1, Ordering::Relaxed);
+                if (t1 - t0).as_micros() > 200 {
+                    REFRESH_SPLIT[5].fetch_add(1, Ordering::Relaxed);
+                    REFRESH_SPLIT[6].fetch_add((t1 - t0).as_nanos() as u64, Ordering::Relaxed);
+                }
                 self.refresh_check(from, to);
                 #[cfg(feature = "diagnostics")]
                 {
