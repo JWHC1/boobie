@@ -142,6 +142,25 @@ Never commit or push code that fails any of these.
   look later: #472 (lock-free summary before the journal lock), #457 (protect/open race fix), #504 (descriptors across
   a watch page).
 
+- Third round (2026-12-02 night; all A/B'd in one run each, fitted for draws with `local-bench\abstats.py`, per-second
+  parts by phase with `abparts.py`; the instrumented code is `local-bench\experiments-2026-12-02-night.patch`, not
+  in the tree). None moved the frame beyond noise (+-1 ms):
+  - `GetWriteWatch` alone (standalone test): about 0.7 us per MB walked plus 2 us a call, resets nearly free. The
+    submissions' askings walk about 1.2 GB a frame (19 askings, 220 runs, 1.1 GB of it the copies' own spans, the
+    174 MB heap many times) for about 400 64 KiB pages found written; 3-5 ms in play, beside the submitting thread
+    (`ASK_FIRST`). A 1 MiB gap between asked ranges instead of 8 MiB: 0.73 GB walked, kernel -0.9 ms, frame same.
+  - Each refresh flush (44 a frame, 11 ms wall in all) waits for its longest item: summed 8.8 ms, of which the big
+    heap's copy (138 MB spans, 2.3 MB copied, 0.55 ms) in about 8 flushes, and the textures due (350 a frame,
+    17-20 ms of thread time). Cutting long spans into 16 MB pieces: longest -1 ms, but askings +5 ms and taking +4
+    ms summed, frame +1.5 ms. Claiming one refresh at a time instead of 32: same.
+  - Texture refreshes: detiles negligible (5-12 a frame), digests 2-4 ms, committed checks (`QueryWorkingSetEx`)
+    0.6-7 ms depending on contention. Keeping "committed" while no mapping changed and no free was under way: only
+    14 of 130 a frame kept (the title remaps or frees every frame), frame same.
+  - Write-watch askings past the journal by caller: texture refreshes 360 cheap ones (2.6 ms), buffer refreshes 33
+    (4 ms, mostly guarding), the descriptor heaps' `Tracked::take` 21 (2.7 ms).
+  What is left is many medium costs on one submitting thread. More fps needs overlapping one submission's refreshes
+  with the next one's preparing (pipelining), not trimming single steps.
+
 ## Texture pop-in (2026-12-02)
 
 - Not the room test: in play no texture was held back for room (without room they go to free space in
