@@ -64,7 +64,8 @@ $settings = @{
     VICTORY_HEAP_SYNC_AT_SUBMIT = '1'
     # The layer's own threads that a frame waits for run above normal priority (one run each: cutscene frame time
     # mean 37.2 -> 36.6 ms, worst second 74.8 -> 63.8, median unchanged)
-    VICTORY_HELPER_PRIORITY = '1'
+    # 2 since 2026-12-02 (bench, three runs a side: median the same, slowest tenth of frames 17.7-18.7 fps vs 15.3-15.5)
+    VICTORY_HELPER_PRIORITY = '2'
     # Light without the title's ray tracing: an estimate of indirect light and of reflections
     VICTORY_AMBIENT = '0.8'; VICTORY_AMBIENT_AIR = '1.5'; VICTORY_AMBIENT_SPECULAR = '1'
     # Pixel programs keep the console's early depth test

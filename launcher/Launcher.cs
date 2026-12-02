@@ -531,7 +531,10 @@ namespace Foxhound
             // frame, changes of protection 14.3 -> 8.7 ms; on in every short launch after it, no fault seen).
             "VICTORY_STORE_BESIDE=1", "VICTORY_GUARD_HOT=50",
             "VICTORY_HEAP_SYNC_FIRST=1", "VICTORY_SYNC_IN_PLACE=1", "VICTORY_SPANS_QUICK=1", "VICTORY_SYNC_FINE=1",
-            "VICTORY_HEAP_SYNC_AT_SUBMIT=1", "VICTORY_HELPER_PRIORITY=1", "VICTORY_AMBIENT=0.8", "VICTORY_AMBIENT_AIR=1.5",
+            "VICTORY_HEAP_SYNC_AT_SUBMIT=1",
+            // Our threads a frame waits for at the highest priority (2, was 1): bench 2026-12-02, three runs a side, median
+            // fps the same (19.3-19.7 vs 19.2-19.4), the slowest tenth of frames 17.7-18.7 fps against 15.3-15.5.
+            "VICTORY_HELPER_PRIORITY=2", "VICTORY_AMBIENT=0.8", "VICTORY_AMBIENT_AIR=1.5",
             "VICTORY_AMBIENT_SPECULAR=1", "VICTORY_EARLY_DEPTH=1", "VICTORY_LEAVE_OUT=02384a60fda6f2d0,731a39171b568298",
             "VICTORY_PIPELINE_BOOK=1",
         };
