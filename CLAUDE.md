@@ -118,6 +118,9 @@ Never commit or push code that fails any of these.
     the CPU 35 % of the time, mostly in bursts of under half a millisecond. Off it, it waits for its helpers
     (`shadow::wide`, about 12 %) and inside `Host::submit` (about 12 %), and is idle about 6 %. The title's own threads
     spend 1-2 % of their time in the layer. Frame generation (FSR 3 on this card) is what can double the frames shown.
+  - FSR 3 frame generation on this PC (AMD's signed DLLs of FidelityFX SDK v2.4.0, `Kits/FidelityFX/signedbin`, in
+    `D:\Games\foxhound-test\fidelityfx`; launcher "Frame Generation: AMD FSR 3, 2x"): bench run `fsr1`, on for every
+    gameplay present (about 19 rendered, 38 shown a second), 17.8 fps rendered, picture right, no new warnings.
 
 ## Texture pop-in (2026-12-02)
 
