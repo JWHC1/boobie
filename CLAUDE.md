@@ -99,10 +99,12 @@ Never commit or push code that fails any of these.
   place of 63: open blocks are copied whole). `=20` 19.7/19.1 with 22 % fewer bytes copied but no
   faster. `VICTORY_PORT_CONSTANTS=1` is refused on this PC ("No such interface supported": it needs
   `OpenExistingHeapFromAddress1`, which the system's D3D12 lacks without the Agility SDK runtime
-  beside `victory.exe`, `scripts\get-d3d12.ps1`, a download from nuget.org): untested here, and the
-  one switch left that removes work from the submitting thread (README: 4,693 constant fills a frame
-  to 68). The launcher's switches are a local optimum on this PC; more fps needs changes to how much
-  title memory is watched and refreshed per frame.
+  beside `victory.exe`, `scripts\get-d3d12.ps1`). With the runtime 1.620.2 (taken out again after):
+  baseline 18.6/19.5 fps (the runtime alone changes nothing); `PORT_CONSTANTS=1` 15.0/15.3 fps,
+  picture right, the CPU's preparing 38 -> 19 ms (copies 26 MB a frame), but the card then takes
+  12-32 ms a frame reading the title's constants from PC memory over PCIe: the frame waits for it.
+  A loss on the 3070 too, as on the 4070 SUPER. The launcher's switches are a local optimum on this
+  PC; more fps needs changes to how much title memory is watched and refreshed per frame.
 
 ## Unattended bench (no player needed)
 
