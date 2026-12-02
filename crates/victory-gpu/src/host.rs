@@ -242,6 +242,53 @@ pub(crate) fn not_resident() -> D3D12_HEAP_FLAGS {
     if wait_resident() { D3D12_HEAP_FLAG_CREATE_NOT_RESIDENT } else { D3D12_HEAP_FLAG_NONE }
 }
 
+/// Whether buffers of the upload heap ([`Host::upload_buffer`],
+/// [`Host::writeback_upload_buffer`]) are made resident with their creation
+/// instead of not resident and waited for with [`resident`] (on by default;
+/// `VICTORY_UPLOAD_RESIDENT=0`: not resident and waited for, as before).
+///
+/// What the wait is for does not happen to them: nothing names one before
+/// it is made. They are list scratch, staging, the bytes a submission sends
+/// and list uploads, read by address, through a list's own dynamic slots or
+/// as the source of a copy, all by lists recorded after the buffer was made.
+/// None of them is given a slot of a title's heap that lists already sent
+/// read (constant slots there point into card buffers, `uav_buffer`). A list
+/// sent after a creation waits on the card for its mapping (the system's
+/// paging fence), which the waits of `MakeResident` on this thread did not
+/// add to. They were most of the waits: up to 0.4 ms each and 1.2 s the
+/// longest, 126 s in eight minutes of play (2026-12-02, RTX 3070).
+fn upload_resident_at_creation() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    *ON.get_or_init(|| {
+        let on = std::env::var("VICTORY_UPLOAD_RESIDENT").map_or(true, |v| v.trim() != "0");
+        if !on && wait_resident() {
+            tracing::info!("upload buffers made not resident and waited for (VICTORY_UPLOAD_RESIDENT=0)");
+        }
+        on
+    })
+}
+
+/// The flag an upload buffer is made with: resident with its creation
+/// ([`upload_resident_at_creation`]) or as [`not_resident`] says.
+fn upload_flags() -> D3D12_HEAP_FLAGS {
+    if upload_resident_at_creation() { D3D12_HEAP_FLAG_NONE } else { not_resident() }
+}
+
+/// An upload buffer just made is resident: at once if it was made so
+/// ([`upload_flags`]), else waited for with [`resident`].
+fn upload_resident(device: &ID3D12Device, buffer: &ID3D12Resource) -> windows::core::Result<()> {
+    if upload_resident_at_creation() {
+        let n = RESIDENT_KINDS[KIND_UPLOAD_MADE].fetch_add(1, Ordering::Relaxed) + 1;
+        if wait_resident() && (n == 1 || n.is_multiple_of(10_000)) {
+            tracing::info!(
+                "upload buffers made resident with their creation, not waited for (VICTORY_UPLOAD_RESIDENT=0: waited for), since the start: {n}"
+            );
+        }
+        return Ok(());
+    }
+    resident(device, buffer)
+}
+
 /// A queue of its own that new memory is waited for with ([`mapped`]).
 struct Aside {
     queue: ID3D12CommandQueue,
@@ -363,23 +410,71 @@ pub(crate) fn resident(device: &ID3D12Device, object: &impl Interface) -> window
     }
     let started = std::time::Instant::now();
     let object: ID3D12Pageable = object.cast()?;
+    let kind = resident_kind(&object);
     // SAFETY: a live heap or resource of the device's.
     let made = unsafe { device.MakeResident(&[Some(object)]) };
     let us = started.elapsed().as_micros() as u64;
     RESIDENT[0].fetch_add(1, Ordering::Relaxed);
     RESIDENT[1].fetch_add(us, Ordering::Relaxed);
     RESIDENT[2].fetch_max(us, Ordering::Relaxed);
+    RESIDENT_KINDS[2 * kind].fetch_add(1, Ordering::Relaxed);
+    RESIDENT_KINDS[2 * kind + 1].fetch_add(us, Ordering::Relaxed);
     static SAID: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     let n = RESIDENT[0].load(Ordering::Relaxed);
     if n >= 1000 * (SAID.load(Ordering::Relaxed) + 1) {
         SAID.store(n / 1000, Ordering::Relaxed);
+        let k = |i: usize| {
+            format!(
+                "{} {} {:.0} ms",
+                RESIDENT_KIND_NAMES[i],
+                RESIDENT_KINDS[2 * i].load(Ordering::Relaxed),
+                RESIDENT_KINDS[2 * i + 1].load(Ordering::Relaxed) as f64 / 1000.0
+            )
+        };
         tracing::info!(
-            "new memory waited for (VICTORY_WAIT_RESIDENT=0: not), since the start: {n} times, {:.1} ms, the longest {:.1} ms",
+            "new memory waited for (VICTORY_WAIT_RESIDENT=0: not), since the start: {n} times, {:.1} ms, the longest {:.1} ms; by kind: {}; upload buffers made resident instead (VICTORY_UPLOAD_RESIDENT=0: waited for): {}",
             RESIDENT[1].load(Ordering::Relaxed) as f64 / 1000.0,
-            RESIDENT[2].load(Ordering::Relaxed) as f64 / 1000.0
+            RESIDENT[2].load(Ordering::Relaxed) as f64 / 1000.0,
+            (0..RESIDENT_KIND_NAMES.len()).map(k).collect::<Vec<_>>().join(", "),
+            RESIDENT_KINDS[KIND_UPLOAD_MADE].load(Ordering::Relaxed),
         );
     }
     made
+}
+
+/// The kinds of memory [`resident`] tells apart in its line.
+const RESIDENT_KIND_NAMES: [&str; 5] = ["card buffers", "upload buffers", "other buffers", "textures", "heaps"];
+
+/// Where [`RESIDENT_KINDS`] counts upload buffers made resident with their
+/// creation ([`upload_resident`]), after the (count, microseconds) pairs.
+const KIND_UPLOAD_MADE: usize = 2 * RESIDENT_KIND_NAMES.len();
+
+/// Per kind of [`RESIDENT_KIND_NAMES`]: waits and their microseconds; then
+/// upload buffers not waited for.
+static RESIDENT_KINDS: [std::sync::atomic::AtomicU64; KIND_UPLOAD_MADE + 1] =
+    [const { std::sync::atomic::AtomicU64::new(0) }; KIND_UPLOAD_MADE + 1];
+
+/// Which of [`RESIDENT_KIND_NAMES`] a heap or resource is.
+fn resident_kind(object: &ID3D12Pageable) -> usize {
+    if let Ok(resource) = object.cast::<ID3D12Resource>() {
+        // SAFETY: a live resource; plain queries.
+        let (desc, heap) = unsafe {
+            let mut heap = D3D12_HEAP_PROPERTIES::default();
+            // Placed and reserved resources have no heap properties of their
+            // own: the call fails and the kind stays the default one.
+            let _ = resource.GetHeapProperties(Some(&mut heap), None);
+            (resource.GetDesc(), heap.Type)
+        };
+        if desc.Dimension != D3D12_RESOURCE_DIMENSION_BUFFER {
+            return 3;
+        }
+        return match heap {
+            D3D12_HEAP_TYPE_DEFAULT => 0,
+            D3D12_HEAP_TYPE_UPLOAD => 1,
+            _ => 2,
+        };
+    }
+    4
 }
 
 /// Times, microseconds and the longest of [`resident`].
@@ -1273,6 +1368,70 @@ pub(crate) fn warp_adapter() -> windows::core::Result<IDXGIAdapter> {
 
 #[cfg(test)]
 mod tests {
+    /// Upload buffers of both kinds are made resident with their creation
+    /// (`VICTORY_UPLOAD_RESIDENT`, on unless set to 0), are mapped at once,
+    /// and a list sent after their creation reads what was written into them
+    /// without any wait on this thread.
+    #[test]
+    fn upload_buffers_made_resident_are_read_by_a_later_list() {
+        use super::*;
+        let Some(host) = host() else {
+            return; // no host GPU here
+        };
+        const LEN: u64 = 4 << 20;
+        // (Counters other tests may add to at the same time: at least.)
+        let count = |i: usize| RESIDENT_KINDS[i].load(Ordering::Relaxed);
+        let before = [count(KIND_UPLOAD_MADE), count(2), count(4)];
+        let made = [host.upload_buffer(LEN).expect("an upload buffer"), host.writeback_upload_buffer(LEN).expect("a write-back upload buffer")];
+        if wait_resident() {
+            if upload_resident_at_creation() {
+                assert!(count(KIND_UPLOAD_MADE) >= before[0] + 2, "made resident, not waited for");
+            } else {
+                assert!(count(2) > before[1] && count(4) > before[2], "both waited for (VICTORY_UPLOAD_RESIDENT=0)");
+            }
+        }
+        for (i, (buffer, data)) in made.iter().enumerate() {
+            let kind = resident_kind(&buffer.cast().expect("pageable"));
+            assert_eq!(kind, if i == 0 { 1 } else { 2 }, "buffer {i} is told apart by its heap");
+            // SAFETY: the buffer's whole mapping.
+            let bytes = unsafe { std::slice::from_raw_parts_mut(*data, LEN as usize) };
+            for (j, b) in bytes.iter_mut().enumerate() {
+                *b = (j as u8).wrapping_mul(31).wrapping_add(i as u8 * 7);
+            }
+        }
+        let back = host.read_back_buffer(2 * LEN).expect("a read-back buffer");
+        let (allocator, list) = host.make_prelude().expect("a list");
+        // SAFETY: objects of our own, waited for before they are read or go.
+        unsafe {
+            allocator.Reset().expect("reset");
+            list.Reset(&allocator, None).expect("reset");
+            for (i, (buffer, _)) in made.iter().enumerate() {
+                list.CopyBufferRegion(&back, i as u64 * LEN, buffer, 0, LEN);
+            }
+            list.Close().expect("close");
+            let fence: ID3D12Fence = host.device.CreateFence(0, D3D12_FENCE_FLAG_NONE).expect("a fence");
+            let event = CreateEventW(None, false, false, None).expect("an event");
+            host.queue.ExecuteCommandLists(&[Some(list.cast().expect("a list"))]);
+            host.queue.Signal(&fence, 1).expect("signal");
+            fence.SetEventOnCompletion(1, event).expect("event");
+            WaitForSingleObject(event, INFINITE);
+            let _ = windows::Win32::Foundation::CloseHandle(event);
+            let mut at = std::ptr::null_mut();
+            back.Map(0, Some(&D3D12_RANGE { Begin: 0, End: (2 * LEN) as usize }), Some(&mut at)).expect("map");
+            let read = std::slice::from_raw_parts(at.cast::<u8>(), (2 * LEN) as usize);
+            for i in 0..2usize {
+                let half = &read[i * LEN as usize..(i + 1) * LEN as usize];
+                let wrong = half
+                    .iter()
+                    .enumerate()
+                    .filter(|&(j, &b)| b != (j as u8).wrapping_mul(31).wrapping_add(i as u8 * 7))
+                    .count();
+                assert_eq!(wrong, 0, "buffer {i}: bytes the copy did not read as written");
+            }
+            back.Unmap(0, None);
+        }
+    }
+
     /// Transitions held back are recorded together, before any command
     /// recorded after them; a texture's second transition records those
     /// held first (never two of one texture in a call); closing records
@@ -10906,7 +11065,7 @@ impl Host {
             self.device
                 .CreateCommittedResource(
                     &heap,
-                    not_resident(),
+                    upload_flags(),
                     &desc,
                     D3D12_RESOURCE_STATE_GENERIC_READ,
                     None,
@@ -10914,7 +11073,7 @@ impl Host {
                 )
                 .and_then(|()| {
                     let b = buffer.as_ref().ok_or_else(windows::core::Error::empty)?;
-                    resident(&self.device, b)?;
+                    upload_resident(&self.device, b)?;
                     b.Map(0, None, Some(&mut data))
                 })
         };
@@ -10967,7 +11126,7 @@ impl Host {
             self.device
                 .CreateCommittedResource(
                     &heap,
-                    not_resident(),
+                    upload_flags(),
                     &desc,
                     D3D12_RESOURCE_STATE_COMMON,
                     None,
@@ -10975,7 +11134,7 @@ impl Host {
                 )
                 .and_then(|()| {
                     let b = buffer.as_ref().ok_or_else(windows::core::Error::empty)?;
-                    resident(&self.device, b)?;
+                    upload_resident(&self.device, b)?;
                     b.Map(0, None, Some(&mut data))
                 })
         };

@@ -70,6 +70,9 @@ Never commit or push code that fails any of these.
   only by peak usage.
 - P2: batch resource barriers per `HostList` and flush them before draw, dispatch and copy.
 - P3: skip per-draw descriptor table re-hashing via a heap write counter; dirty-track root params.
-- P4: keep a resident, mapped spare texture block ready; move `heap_textures` off the
-  recording thread.
+- P4: residency waits. Step 1 (2026-12-02): upload-heap buffers are made resident with their
+  creation (`VICTORY_UPLOAD_RESIDENT`, `0`: as before); the `MakeResident` waits were up to
+  126 s per 8 minutes of play. The "new memory waited for" line now splits the remaining waits
+  by kind. Next, from that split: keep a resident, mapped spare texture block ready; move
+  `heap_textures` off the recording thread.
 - P5: bucketed LRU texture eviction and `SetResidencyPriority`.
