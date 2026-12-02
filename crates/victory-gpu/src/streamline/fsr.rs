@@ -399,8 +399,8 @@ pub(crate) fn live_swap_chain() -> bool {
     SWAP_CHAIN.load(Acquire)
 }
 
-/// Frames shown for each one rendered: 2 while frame generation runs.
-#[allow(dead_code)] // no caller yet (FSR 3 frame generation port)
+/// Frames shown for each one rendered: 2 while frame generation runs (the
+/// window's title gives both rates).
 pub(crate) fn shown_per_frame() -> Option<u32> {
     (SWAP_CHAIN.load(Relaxed) && ON.load(Relaxed)).then_some(2)
 }

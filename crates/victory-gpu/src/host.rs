@@ -11727,7 +11727,16 @@ impl Meter {
             self.caption = Some(buffer);
         }
         let Some(caption) = &self.caption else { return };
-        let text = format!(" | VIctory {fps:.0} fps {ms:.1} ms/frame {draws:.0} draws/frame");
+        // With FSR 3 frame generation the screen gets more frames than the
+        // title renders: both counts, the shown one first (a player reads
+        // the title bar as what they see).
+        let text = match crate::streamline::fsr::shown_per_frame() {
+            Some(n) => format!(
+                " | VIctory {:.0} fps shown ({fps:.0} rendered, frame generation) {ms:.1} ms/frame {draws:.0} draws/frame",
+                fps * f64::from(n)
+            ),
+            None => format!(" | VIctory {fps:.0} fps {ms:.1} ms/frame {draws:.0} draws/frame"),
+        };
         let mut text: Vec<u16> = caption.iter().copied().chain(text.encode_utf16()).collect();
         text.push(0);
         // Setting the text waits for the window's thread (a title thread,
