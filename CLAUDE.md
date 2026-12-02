@@ -87,3 +87,17 @@ Never commit or push code that fails any of these.
   planning steps done on the card 6 ms, copies in the card's memory 4-5 ms, waiting for flights 4 ms.
 - So recording and residency changes (P2-P4) do not move fps; the memory sync does. Read the
   "preparing per frame, the submitting thread" lines before choosing what to speed up.
+- The diagnostics build (2026-12-02, same spot) counts per frame: 32,250 refreshes over 20.7 GB of
+  ranges, 10.3 GB of them checked by the write watch (335 askings) and 61 MB copied; 2,253 page faults.
+  It runs at about 3.5 fps, so use it for counts, not for times.
+- Pinning the process to one CCD (`0xFFF`) gave no clear change (15.4 fps at 8,100 draws against 14.9
+  at 10,500 unpinned): the scene varies by 15-20 % between runs, so compare several runs a side.
+
+## Unattended bench (no player needed)
+
+- `local-bench\` (git-ignored) holds `benchrun.ps1`: it starts the test install with the switches of a
+  launcher log, on a fresh copy of profile 1's saves (`%LOCALAPPDATA%\victory\data-bench`, never the
+  user's own `data`), presses Enter through the menus, lets the loaded save settle, logs ten frame-rate
+  lines, and stops the process it started. `runstats.py` summarizes a log. About 5 minutes a run.
+- It brings the game window to the front and sends keys there (never into another window). Ask the
+  user before a series of runs if they may be using the PC.
