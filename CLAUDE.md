@@ -131,6 +131,17 @@ Never commit or push code that fails any of these.
   against 19.2-19.5, 110 MB copied a frame against 55, and the first run at 0.2 fps (5 s frames, "no room" for
   textures); it also wants a BCPack table file ("BCPack requests fail"). Not shipped. Its pipelines take 27 min to make.
 
+- Refresh split (b3e74c3 logs it each second; bench 2026-12-02 night): about 700 watched refreshes a frame, summed over
+  threads 8-10 ms asking the write watch, 2 ms planning, 12-13 ms taking 45-50 MB. A flush lasts as long as its longest
+  refresh (about 6 of 11 ms a frame). Of about 370 kernel askings a frame, the 7-11 over 200 us walk only about 1 MB
+  each: the kernel serializes them with the guards' protection changes (about 70 guardings, 7 ms) and write faults.
+  Fewer askings and fewer protection changes are what would help, not splitting ranges.
+- Community (upstream issues #413, #8; checked 2026-12-02): `VICTORY_COPY_BESIDE=1` (+27 % on another fork's 5700X +
+  5080) and `VICTORY_ASK_FIRST` A/B'd here together, 39 phases fitted for draws (`local-bench\abstats.py`): median
+  +0.1 / -0.4 ms (+-0.8), noise. Upstream since 0.8.3 (to 0.8.3.3): launcher layout only. Open upstream PRs worth a
+  look later: #472 (lock-free summary before the journal lock), #457 (protect/open race fix), #504 (descriptors across
+  a watch page).
+
 ## Texture pop-in (2026-12-02)
 
 - Not the room test: in play no texture was held back for room (without room they go to free space in
