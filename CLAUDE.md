@@ -93,6 +93,17 @@ Never commit or push code that fails any of these.
 - Pinning the process to one CCD (`0xFFF`) gave no clear change (15.4 fps at 8,100 draws against 14.9
   at 10,500 unpinned): the scene varies by 15-20 % between runs, so compare several runs a side.
 
+- Switch sweep on the bench (2026-12-02, profile 1's save on the dock, 6,500-6,700 draws, 12 samples
+  a run): baseline 18.0-20.2 fps (5 runs, mean 19.3). `VICTORY_WIDE_THREADS=11` 18.6/18.6 and `=6`
+  18.7/19.1: no gain over the default 8. `VICTORY_GUARD_HOT=200` 11.0/11.6 (300 MB copied a frame in
+  place of 63: open blocks are copied whole). `=20` 19.7/19.1 with 22 % fewer bytes copied but no
+  faster. `VICTORY_PORT_CONSTANTS=1` is refused on this PC ("No such interface supported": it needs
+  `OpenExistingHeapFromAddress1`, which the system's D3D12 lacks without the Agility SDK runtime
+  beside `victory.exe`, `scripts\get-d3d12.ps1`, a download from nuget.org): untested here, and the
+  one switch left that removes work from the submitting thread (README: 4,693 constant fills a frame
+  to 68). The launcher's switches are a local optimum on this PC; more fps needs changes to how much
+  title memory is watched and refreshed per frame.
+
 ## Unattended bench (no player needed)
 
 - `local-bench\` (git-ignored) holds `benchrun.ps1`: it starts the test install with the switches of a
