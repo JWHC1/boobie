@@ -106,6 +106,19 @@ Never commit or push code that fails any of these.
   A loss on the 3070 too, as on the 4070 SUPER. The launcher's switches are a local optimum on this
   PC; more fps needs changes to how much title memory is watched and refreshed per frame.
 
+- Second sweep and a CPU profile (2026-12-02 evening, same bench; base 18.2-20.1 fps over 4 runs):
+  - Not frame pacing: with `VICTORY_TIMER_LOG=1` the gaps between frame beginnings spread over 38-70 ms (no 33/66 ms
+    alternation; late waits already end at once). `VICTORY_FRAME_INTERVAL_MS=0` 18.7 fps, `=16.667` 20.5: noise.
+  - Not thread counts: `VICTORY_THIN_THREADS=4` 19.9, `=6` 18.1, thin 4 + wide 4 18.5 (its preparing 36 ms, frame no shorter).
+  - Spinning costs: `VICTORY_PASSES_HOT=3000` 18.5, plus `VICTORY_WIDE_SPIN=300` 17.6. The PC is short of cores
+    (the process uses about 10; the title's audio thread alone 0.76 of one).
+  - Joining more: `VICTORY_JOIN_PARTS=16`/`32` (with `JOIN_LISTS` 96/160) 19.2/16.7. Of 42 submissions a frame 26 are
+    joined whatever the limit; the rest wait for memory values or hold copies and runs.
+  - The profile (wpr + `samply import`, `local-bench\profile.ps1`): the submitting thread is the frame's path and is on
+    the CPU 35 % of the time, mostly in bursts of under half a millisecond. Off it, it waits for its helpers
+    (`shadow::wide`, about 12 %) and inside `Host::submit` (about 12 %), and is idle about 6 %. The title's own threads
+    spend 1-2 % of their time in the layer. Frame generation (FSR 3 on this card) is what can double the frames shown.
+
 ## Texture pop-in (2026-12-02)
 
 - Not the room test: in play no texture was held back for room (without room they go to free space in
