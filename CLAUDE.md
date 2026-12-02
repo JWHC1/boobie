@@ -178,6 +178,12 @@ Never commit or push code that fails any of these.
   late on average (worst 152/165) off, 4.0/2.2 (worst 49/35) on; steady fps 19.6/20.3 off, 19.8/17.9 on.
   Compare more runs a side if steady fps is in doubt. `local-bench\burst.py` gives the lateness of a log.
 
+- "a texture picked by index changed after its upload with nothing to tell of it" (bench: about 50 lines in 220 s
+  of play, every one with blocks shown at other addresses) is the recheck safety net working (`RECHECK_FRAMES` 4,
+  12, 40, 120, 400 frames after the upload): textures the title fills or paints through another view of their
+  pages, caught and uploaded again, mostly 4 or 16 frames late; a dozen 176-557 KB textures make most of them. Not
+  a lost write. A switch that makes it more frequent does lose or delay changes: count it per A/B side.
+
 ## Unattended bench (no player needed)
 
 - `local-bench\` (git-ignored) holds `benchrun.ps1`: it starts the test install with the switches of a
