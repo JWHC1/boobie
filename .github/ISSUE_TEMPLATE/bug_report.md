@@ -1,6 +1,6 @@
 ---
 name: Bug report
-about: A fault, crash or slowdown in foxhound
+about: A fault, crash or slowdown in Boobie
 ---
 
 <!--
@@ -11,7 +11,7 @@ Before you post:
   Posts that name download sites, release groups or link to game files are deleted.
 -->
 
-**foxhound version:**
+**Boobie version (commit):**
 
 **GPU / CPU / RAM / Windows:**
 
@@ -19,4 +19,4 @@ Before you post:
 
 **What happens, and when:**
 
-**Log** (the newest file in `%LOCALAPPDATA%\foxhound\logs`, game folder replaced with `<game>`):
+**Log** (the newest file in `%LOCALAPPDATA%\Boobie\logs`, game folder replaced with `<game>`):

@@ -1,16 +1,16 @@
-﻿# Starts your own copy of the title on foxhound with the settings tested on an RTX 4070 SUPER (Series X profile,
+﻿# Starts your own copy of the title on Boobie with the settings tested on an RTX 4070 SUPER and an RTX 3070 (Series X profile,
 # 2560x1440 output, DLSS Quality when NVIDIA Streamline is set up).
 #
-#   .\scripts\play-foxhound.ps1 -Exe 'D:\Games\MyCopy'
-#   .\scripts\play-foxhound.ps1 -Exe ... -Dlss off            the title's own upscaling, no DLSS
-#   .\scripts\play-foxhound.ps1 -Exe ... -Dlss balanced -FrameGen
-#   .\scripts\play-foxhound.ps1 -Exe ... -SeriesS             Series S profile (1280x720 inside, faster, softer)
-#   .\scripts\play-foxhound.ps1 -Exe ... -Build diag          diagnostics build (slower; captures, timelines)
-#   .\scripts\play-foxhound.ps1 -Exe ... -More @{VICTORY_AMBIENT_SPECULAR='0'}   add or override switches
-#   .\scripts\play-foxhound.ps1 -Exe ... -PrepareOnly         translate shaders and compile pipelines, do not start
-#   .\scripts\play-foxhound.ps1 -Exe ... -NoPrepare           start at once (the run compiles what is missing: stutter)
+#   .\scripts\play-boobie.ps1 -Exe 'D:\Games\MyCopy'
+#   .\scripts\play-boobie.ps1 -Exe ... -Dlss off            the title's own upscaling, no DLSS
+#   .\scripts\play-boobie.ps1 -Exe ... -Dlss balanced -FrameGen
+#   .\scripts\play-boobie.ps1 -Exe ... -SeriesS             Series S profile (1280x720 inside, faster, softer)
+#   .\scripts\play-boobie.ps1 -Exe ... -Build diag          diagnostics build (slower; captures, timelines)
+#   .\scripts\play-boobie.ps1 -Exe ... -More @{VICTORY_AMBIENT_SPECULAR='0'}   add or override switches
+#   .\scripts\play-boobie.ps1 -Exe ... -PrepareOnly         translate shaders and compile pipelines, do not start
+#   .\scripts\play-boobie.ps1 -Exe ... -NoPrepare           start at once (the run compiles what is missing: stutter)
 #
-# Before the title starts, the launcher translates the title's shaders (a few minutes, once per build of foxhound
+# Before the title starts, the launcher translates the title's shaders (a few minutes, once per build of Boobie
 # and per set of switches) and compiles every pipeline earlier runs asked for (minutes after a new build or driver,
 # seconds otherwise). Both use the very switches of the run: translations made with other switches are not found
 # by the run, which then translates and compiles while you play.
@@ -51,10 +51,10 @@ $settings = @{
     VICTORY_TEXTURE_STAGE_MS = '16'; VICTORY_LEVELS_ON_DEMAND = '0'
     VICTORY_PRELUDE_UPLOADS = '1'; VICTORY_SHOW_NEW_LATER = '1'; VICTORY_POOL_SMALL = '0'; VICTORY_TABLED_REREAD = '1'
     VICTORY_QUEUE_HOST_TEXTURES = '0'
-    # A frame's texture passes within 8 ms together; helpers woken at each submission's start (PR #13)
+    # A frame's texture passes within 8 ms together; helpers woken at each submission's start (upstream PR #13)
     VICTORY_TEXSPK_PASS_MS = '8'; VICTORY_PASSES_HOT = '1'
     VICTORY_SUBMIT_SPLIT = '1'; VICTORY_ASK_FIRST = '1'; VICTORY_OFF_LINE = '1'
-    # Write faults without the guards' lock (issue #8): title threads waited 13-17 ms a frame; 2-3 % faster
+    # Write faults without the guards' lock (upstream issue #8): title threads waited 13-17 ms a frame; 2-3 % faster
     VICTORY_FAULT_UNLOCKED = '1'
     # Stores into guarded memory done beside the guard; blocks written again and again left open for 50 ms
     # (2026-11-28: waits for the guards 8.7 -> 2.5 ms a frame, changes of protection 14.3 -> 8.7 ms)
@@ -131,7 +131,7 @@ if (-not $NoPrepare) {
     } finally { Pop-Location; Remove-Item Env:VICTORY_HOST_WAVE -ErrorAction SilentlyContinue }
 }
 if ($PrepareOnly) { return }
-$log = Join-Path $logs ('foxhound-{0:yyyyMMdd-HHmmss}.log' -f (Get-Date))
+$log = Join-Path $logs ('boobie-{0:yyyyMMdd-HHmmss}.log' -f (Get-Date))
 $writer = [IO.StreamWriter]::new($log, $false, [Text.UTF8Encoding]::new($false)); $writer.AutoFlush = $true
 $writer.WriteLine("# console=$console build=$Build switches: " + (($settings.GetEnumerator() | Sort-Object Name | ForEach-Object { "$($_.Name)=$($_.Value)" }) -join ' '))
 Write-Host "Log: $log"

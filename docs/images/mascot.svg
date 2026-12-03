@@ -1,0 +1,84 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 420" width="400" height="420" role="img" aria-label="The Boobie mascot: a blue-footed booby in racing goggles">
+  <title>Boobie mascot</title>
+  <defs>
+    <linearGradient id="lens" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#ffd1e6"/>
+      <stop offset="0.45" stop-color="#ff5e9e"/>
+      <stop offset="1" stop-color="#7b3fd0"/>
+    </linearGradient>
+    <linearGradient id="belly" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#fffaf4"/>
+      <stop offset="1" stop-color="#f1e2d3"/>
+    </linearGradient>
+    <linearGradient id="back" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#9a6744"/>
+      <stop offset="1" stop-color="#6e4329"/>
+    </linearGradient>
+    <linearGradient id="foot" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#4fe0ee"/>
+      <stop offset="1" stop-color="#16a9c4"/>
+    </linearGradient>
+    <linearGradient id="bill" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#a9c8d8"/>
+      <stop offset="1" stop-color="#6f95aa"/>
+    </linearGradient>
+</defs>
+  
+  <g stroke-linecap="round" opacity="0.55">
+    <path d="M18 120 H96" stroke="#ff5e9e" stroke-width="7"/>
+    <path d="M0 150 H70" stroke="#f3edf8" stroke-width="5" opacity="0.6"/>
+    <path d="M24 288 H92" stroke="#ff5e9e" stroke-width="6"/>
+    <path d="M6 316 H60" stroke="#f3edf8" stroke-width="4" opacity="0.6"/>
+  </g>
+
+  <g id="booby">
+    <ellipse cx="200" cy="404" rx="118" ry="11" fill="#000" opacity="0.28"/>
+    <!-- legs and webbed feet -->
+    <rect x="138" y="318" width="22" height="50" rx="9" fill="url(#foot)"/>
+    <rect x="240" y="318" width="22" height="50" rx="9" fill="url(#foot)"/>
+    <path d="M149 356 L104 400 Q126 386 149 404 Q172 386 194 400 Z" fill="url(#foot)" stroke="#0f8aa3" stroke-width="3" stroke-linejoin="round"/>
+    <path d="M251 356 L206 400 Q228 386 251 404 Q274 386 296 400 Z" fill="url(#foot)" stroke="#0f8aa3" stroke-width="3" stroke-linejoin="round"/>
+    <!-- body: brown back and wings, pale belly -->
+    <ellipse cx="200" cy="240" rx="114" ry="106" fill="url(#back)"/>
+    <path d="M100 214 C78 246 80 296 108 326 C116 300 122 266 124 232 Z" fill="#6e4329"/>
+    <ellipse cx="200" cy="258" rx="84" ry="86" fill="url(#belly)"/>
+    <!-- raised wing: a wave -->
+    <path d="M292 226 C328 206 348 166 366 128 C374 156 368 186 354 202 C364 204 364 216 352 224 C358 230 352 240 336 243 C320 247 302 244 292 226 Z" fill="url(#back)" stroke="#5a351f" stroke-width="3" stroke-linejoin="round"/>
+    <path d="M318 214 C334 200 346 182 356 160" fill="none" stroke="#5a351f" stroke-width="3" stroke-linecap="round" opacity="0.7"/>
+    <!-- scarf, its end blowing back -->
+    <path d="M140 188 C104 194 74 174 34 186 C62 198 44 216 14 226 C62 232 104 218 148 204 Z" fill="#ff5e9e"/>
+    <path d="M34 186 C62 198 44 216 14 226" fill="none" stroke="#d93d7f" stroke-width="4" stroke-linecap="round"/>
+    <path d="M128 176 Q200 214 272 176 L276 198 Q200 238 124 198 Z" fill="#ff5e9e" stroke="#d93d7f" stroke-width="3" stroke-linejoin="round"/>
+    <!-- head -->
+    <circle cx="200" cy="118" r="84" fill="#f6ece0"/>
+    <g stroke="#c4a78c" stroke-width="4" stroke-linecap="round" opacity="0.75">
+      <path d="M150 96 l9 6"/><path d="M246 92 l9 -5"/><path d="M134 132 l9 3"/>
+      <path d="M262 130 l9 -3"/><path d="M196 52 l3 8"/><path d="M168 60 l5 7"/><path d="M228 58 l-4 8"/>
+    </g>
+    <!-- racing goggles pushed up -->
+    <path d="M118 70 Q200 34 282 70" fill="none" stroke="#2a1d3a" stroke-width="11" stroke-linecap="round"/>
+    <rect x="146" y="40" width="48" height="32" rx="13" fill="url(#lens)" stroke="#ff5e9e" stroke-width="5"/>
+    <rect x="206" y="40" width="48" height="32" rx="13" fill="url(#lens)" stroke="#ff5e9e" stroke-width="5"/>
+    <path d="M194 56 L206 56" stroke="#ff5e9e" stroke-width="5"/>
+    <path d="M156 50 l10 -4" stroke="#fff" stroke-width="4" stroke-linecap="round" opacity="0.85"/>
+    <path d="M216 50 l10 -4" stroke="#fff" stroke-width="4" stroke-linecap="round" opacity="0.85"/>
+    <!-- brows and eyes -->
+    <path d="M148 90 Q168 80 190 89" fill="none" stroke="#5a351f" stroke-width="6" stroke-linecap="round"/>
+    <path d="M212 89 Q234 80 254 91" fill="none" stroke="#5a351f" stroke-width="6" stroke-linecap="round"/>
+    <ellipse cx="170" cy="120" rx="22" ry="25" fill="#fff" stroke="#3a2a1f" stroke-width="3"/>
+    <ellipse cx="232" cy="120" rx="22" ry="25" fill="#fff" stroke="#3a2a1f" stroke-width="3"/>
+    <circle cx="175" cy="123" r="12.5" fill="#ffe36e"/>
+    <circle cx="237" cy="123" r="12.5" fill="#ffe36e"/>
+    <circle cx="177" cy="124" r="7" fill="#1b1320"/>
+    <circle cx="239" cy="124" r="7" fill="#1b1320"/>
+    <circle cx="180.5" cy="119.5" r="3.4" fill="#fff"/>
+    <circle cx="242.5" cy="119.5" r="3.4" fill="#fff"/>
+    <ellipse cx="146" cy="156" rx="13" ry="7" fill="#ff8fbf" opacity="0.6"/>
+    <ellipse cx="256" cy="156" rx="13" ry="7" fill="#ff8fbf" opacity="0.6"/>
+    <!-- long pointed bill, a grin at its base -->
+    <path d="M180 144 Q201 134 222 144 L206 222 Q201 230 196 222 Z" fill="url(#bill)" stroke="#55798d" stroke-width="3" stroke-linejoin="round"/>
+    <path d="M201 146 L201 216" stroke="#55798d" stroke-width="2.5" stroke-linecap="round"/>
+    <path d="M178 148 Q201 164 224 147" fill="none" stroke="#55798d" stroke-width="3" stroke-linecap="round"/>
+  </g>
+
+</svg>

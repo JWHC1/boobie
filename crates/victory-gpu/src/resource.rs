@@ -1147,7 +1147,7 @@ struct Heap {
 /// Memory for the title's resource or heap could not be had: named in the
 /// log, the first 8 times and every 64th after (the title's ray-tracing
 /// structure builder ended runs with "Failed to allocate upload buffer" and
-/// nothing of ours said why, foxhound #9).
+/// nothing of ours said why, upstream #9).
 fn refused(what: &str, hr: HRESULT, size: u64, heap: u32, dimension: u32) {
     use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
     static TIMES: AtomicU64 = AtomicU64::new(0);
@@ -1920,7 +1920,7 @@ pub(crate) fn room(memory: Option<[u64; 4]>) -> bool {
             // budget the system moves the card's memory into the PC's. With
             // the switch there is no room either while what is in use is
             // within 256 MB of the budget. On by default since 2026-11-29:
-            // foxhound #27 and #29 end in device hangs and "out of VRAM" with
+            // upstream #27 and #29 end in device hangs and "out of VRAM" with
             // the card 99-100 % of its budget and "room" still said. On the
             // bench (RTX 4070 SUPER, 12 GB) frame times stayed as they were.
             if credited && near_budget(budget, used) {

@@ -14,8 +14,10 @@ use anyhow::{Context, Result, bail};
 const MAX_FILE_SIZE: usize = 640 * 1024;
 const MAX_ENCODED_RUN: usize = 512;
 
+// "svg": vector drawings written by hand as text (the README's banner and mascot). An embedded raster
+// image shows up as a long base64 run and is refused like any other.
 const ALLOWED_EXTENSIONS: &[&str] = &[
-    "rs", "toml", "md", "txt", "lock", "yml", "yaml", "json", "hlsl", "hlsli", "ps1", "cmd", "sh", "py", "cs",
+    "rs", "toml", "md", "txt", "lock", "yml", "yaml", "json", "hlsl", "hlsli", "ps1", "cmd", "sh", "py", "cs", "svg",
 ];
 const ALLOWED_NAMES: &[&str] = &[
     ".gitignore",
@@ -259,6 +261,14 @@ mod tests {
     fn rejects_data_smuggled_into_text() {
         let blob = format!("const DATA: &str = \"{}\";", "A1".repeat(400));
         assert!(!check("src/blob.rs", blob.as_bytes()).is_empty());
+    }
+
+    #[test]
+    fn accepts_drawn_svg_but_not_an_embedded_picture() {
+        let drawn = b"<svg xmlns=\"http://www.w3.org/2000/svg\"><circle cx=\"5\" cy=\"5\" r=\"4\"/></svg>\n";
+        assert!(check("docs/images/a.svg", drawn).is_empty());
+        let embedded = format!("<svg><image href=\"data:image/png;base64,{}\"/></svg>", "iVBORw0K".repeat(80));
+        assert!(!check("docs/images/b.svg", embedded.as_bytes()).is_empty());
     }
 
     /// Synthetic bytes, never game data.
