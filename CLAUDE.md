@@ -44,9 +44,10 @@ Never commit or push code that fails any of these.
   repository root. It builds the layer as published (profile `dist`: fat LTO, `-C target-cpu=x86-64-v3`,
   about 3 minutes, into `target\dist`) and copies `victory.exe`/`.pdb` from there (`-Plain`: the
   everyday `target\release` build instead; `victory-diag.exe` from `target\release` if built),
-  `Foxhound.exe` (rebuilt by `scripts\build-launcher.ps1` when `Launcher.cs`
-  changed) and the README/licence files into `D:\Games\foxhound-test`. It deletes nothing and
-  never touches the user's folders or config there.
+  `Boobie.exe` (rebuilt by `scripts\build-launcher.ps1` when `Launcher.cs`
+  changed) and the README/licence files into `D:\Games\foxhound-test` (the folder keeps its old
+  name: a new one costs a full pipeline compile). It deletes nothing and never touches the
+  user's folders or config there; the old `Foxhound.exe` stays there until the user removes it.
 - Exit code 2 means the game or launcher holds a file open: nothing was copied. Ask the user to
   close the game and launcher, then run it again. Never kill their processes.
 - Run the game from the test install, not from `target\release`, so builds never fight a
@@ -56,10 +57,14 @@ Never commit or push code that fails any of these.
   Before judging a run, check the log's fps lines: "dropped N without a host pipeline" in the
   thousands means missing pipelines, not a bug of the build (2026-12-02: the first P1+P2 run
   dropped 1,000-2,500 draws a frame and looked blurry and wrong for that reason too).
-- Settings (`%LOCALAPPDATA%\foxhound\launcher.ini`), logs (`%LOCALAPPDATA%\foxhound\logs`),
+- Settings (`%LOCALAPPDATA%\Boobie\launcher.ini`, copied once from the launcher's earlier
+  folder `%LOCALAPPDATA%\foxhound` on Boobie's first start), logs (`%LOCALAPPDATA%\Boobie\logs`,
+  `boobie-*.log`; older ones stay in the earlier folder, which `local-bench\benchrun.ps1` reads),
   saves (`%LOCALAPPDATA%\victory\data`) and caches (`%LOCALAPPDATA%\victory\cache`) are shared
   with any other install. In the test launcher, never press "Desktop shortcut": it retargets
   the user's shortcut.
+- The project is called Boobie (launcher `Boobie.exe`, README banner and mascot in
+  `docs/images`, drawn by hand as SVG: an original blue-footed booby; never art from the title).
 
 ## Optimization roadmap (from the 2026-12-01 analysis)
 
@@ -167,6 +172,27 @@ Never commit or push code that fails any of these.
     before the next one's refreshes write the CPU sides, and its card steps are planned from the flights in the air.
   What is left is many medium costs on one submitting thread. More fps needs overlapping one submission's refreshes
   with the next one's preparing (pipelining), not trimming single steps.
+
+- Fourth round (2026-12-03): `VICTORY_STACKS=<delay s>,<seconds>` (`stacks.rs`, every build) samples the
+  layer's own threads (submit, ask, wide-0) about every ms with no admin rights and logs inclusive, self and
+  "ours waiting/working at file:line" shares. Deploy `victory.pdb` beside the exe in `<stem>.symbols\` (symbol
+  search path) or names stay unresolved. Never register the title's threads (another fork's sampler faulted in
+  ntdll walking them). The submitting thread (`victory-submit`, about 48-55 ms a frame, 18-20 fps) splits:
+  - waiting: the refresh flush's tail in `shadow::wide` 8-9 %, `AskedFirst::wait` 4-5 %, `Lane::serve` idle 4-6 %,
+    the relay wait for flights a refused card step must read (`host.rs` relay, `BEHIND_PLACED`, 0.05 a frame but
+    long) 3-12 %, `land::Pool::each` 2 %;
+  - working: `Host::submit` 14 % (about 10 % inside the NVIDIA driver), `victory_safe_copy_at` (`rep movsb`) 4.5 % and
+    `soft_read`'s copy 3.7 %, `card_steps::record` 3.2 %, `Batch::copy_spans` 2.4 % (called twice per submission),
+    guarding 3.3 %, allocation 2-4 %.
+  A/B'd in one run each (`local-bench\abstats.py`, draw-fitted): longest refresh first +0.41 ms (+-0.54, noise);
+  `VICTORY_PLACED_READS` +2.74 ms (+-1.18) and refused card steps 0.07 -> 0.60 a frame; `VICTORY_PLACED_ORDER`
+  +0.97 (+-1.20). `VICTORY_CARD_AWAKE` on costs +1.47 ms (+-0.38) median, +2.1 ms p90 (46 phases a side, warnings
+  44 vs 42): the launcher sets it off since (it is A/B-able: `awake.rs` reads `ab::pick`). The mandy fork measured
+  the same (+2.1 ms with a busy card).
+- Community results to not repeat (2026-12-03): ProjectLeonida/mandy `d3d12/docs/findings.md` (same submitting-thread
+  wall, 16-18 fps on a 4060 Ti; `INDIRECT_BATCH=2` and `STORE_BESIDE` best, as here); upstream #8 (`GUARD_PEEK`: no
+  gain on 0.8.3) and PR #519 (14 switches and 10 picks within +-1.2 fps on an RTX 5060); the Darner fork's ledger
+  (`WC_BAR_NO_CPU_READ` blotches faces, `HEAP_HOOKS` -2.1 fps, GPU_UPLOAD heaps need the Agility runtime).
 
 ## Texture pop-in (2026-12-02)
 

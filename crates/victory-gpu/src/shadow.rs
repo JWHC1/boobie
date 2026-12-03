@@ -1998,6 +1998,9 @@ fn workers() -> &'static Workers {
         for i in 0..wide_threads() {
             let _ = std::thread::Builder::new().name(format!("victory-wide-{i}")).spawn(move || {
                 crate::cores::keep_helper_on_fast_cores("victory-wide");
+                if i == 0 {
+                    crate::stacks::sample_me("victory-wide-0");
+                }
                 let workers = WORKERS.get().expect("made above");
                 loop {
                     let job = 'found: loop {

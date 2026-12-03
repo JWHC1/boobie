@@ -770,6 +770,7 @@ pub(crate) fn ask_first(ranges: Vec<(usize, usize)>) -> AskedFirst {
             .name("victory-ask".into())
             .spawn(move || {
                 crate::cores::keep_helper_on_fast_cores("victory-ask");
+                crate::stacks::sample_me("victory-ask");
                 // (The submitting thread waits for it: above normal as that thread is, unless
                 // `VICTORY_HELPER_PRIORITY` says what our helpers run at.)
                 if std::env::var_os("VICTORY_HELPER_PRIORITY").is_none() {

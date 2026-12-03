@@ -47,7 +47,10 @@ static LAST: AtomicU64 = AtomicU64::new(0);
 
 fn wanted() -> bool {
     let (last, now) = (LAST.load(Ordering::Relaxed), now_ms());
-    last != 0 && now + 1 < last + QUIET_MS && (mode() != Mode::ByTurns || now / TURN_MS % 2 == 1)
+    last != 0
+        && now + 1 < last + QUIET_MS
+        && (mode() != Mode::ByTurns || now / TURN_MS % 2 == 1)
+        && crate::ab::pick("VICTORY_CARD_AWAKE").unwrap_or(true)
 }
 
 /// With `VICTORY_CARD_AWAKE=turns`: this long on, this long off.
@@ -63,7 +66,9 @@ enum Mode {
 
 fn mode() -> Mode {
     static MODE: OnceLock<Mode> = OnceLock::new();
+    // (Named by `VICTORY_AB`: on, and kept awake only in the phases that have it on, [`wanted`].)
     *MODE.get_or_init(|| match std::env::var("VICTORY_CARD_AWAKE").as_deref() {
+        _ if crate::ab::bit("VICTORY_CARD_AWAKE").is_some() => Mode::On,
         Ok("1") => Mode::On,
         Ok("turns") => Mode::ByTurns,
         _ => Mode::Off,
